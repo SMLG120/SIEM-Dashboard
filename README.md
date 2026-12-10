@@ -191,6 +191,7 @@ npx playwright install chromium && npm run test:e2e   # 18 UI tests against a mo
 - [API reference](docs/api.md): every endpoint and the roles it needs
 - [Deployment](docs/deployment.md): ports, configuration and Helm
 - [Production](docs/production.md): HTTPS deployment to a single server with Caddy
+- [Oracle Cloud](docs/oracle-cloud.md): the same deployment on the Always Free Ampere A1 tier
 - [Operations](docs/operations.md): verification checklist and troubleshooting
 - [Detection rules](docs/detection-rules.md): logic, ATT&CK mapping, false positives, sandbox testing
 - [Security](docs/security.md) (RBAC matrix, hardening) and [threat model](docs/threat-model.md)
