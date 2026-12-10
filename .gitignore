@@ -14,3 +14,7 @@ dist/
 dist-e2e/
 test-results/
 playwright-report/
+
+# Local reference material saved from the browser (kept outside the repo). Root only:
+# frontend/*/public/ is unaffected.
+/public/
