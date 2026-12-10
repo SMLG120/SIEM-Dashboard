@@ -1,0 +1,214 @@
+# Architecture Decision Records
+
+An ADR records **one decision**: its context, the options considered and the trade-off accepted. Writing these down keeps the reasons for each choice from being forgotten.
+
+**Status meanings:**
+- **Accepted:** already implemented in the code (v1/v2).
+- **Proposed:** a V3 recommendation that needs your approval before implementation.
+- **Rejected:** considered and declined, with the reason.
+
+| # | Decision | Status |
+|---|---|---|
+| 001 | Event-driven microservices over Kafka | Accepted |
+| 002 | Transactional outbox for ingestion | Accepted |
+| 003 | At-least-once consumers with idempotent writes | Accepted |
+| 004 | Keycloak (OIDC) with JWT validation in every service | Accepted |
+| 005 | One PostgreSQL database, table ownership per service | Accepted |
+| 006 | Single-VM Docker Compose with Caddy as the production target | Accepted |
+| 007 | Two-stage, partition-keyed detection with Kafka Streams state | Accepted (implemented) |
+| 008 | Reuse the outbox for audit-relevant events | **Proposed** |
+| 009 | Hash-chained audit log | **Proposed** |
+| 010 | Keep JSON events with a version field; no schema registry yet | **Proposed** |
+| 011 | Correlation ID propagation now, OpenTelemetry later | **Proposed** |
+| 012 | Measure before partitioning or sharding PostgreSQL | **Proposed** |
+| 013 | No multi-tenancy in V3 | **Proposed** |
+| 014 | Keep auth-service for now | **Proposed** |
+| 015 | CI-built multi-arch images tagged by commit SHA | **Proposed** |
+
+---
+
+## ADR-001 · Event-driven microservices over Kafka (Accepted)
+
+**Context:** a SIEM is a pipeline: ingest, then detect, then triage, then investigate. Each stage has a different load profile and a different failure mode.
+
+**Decision:** services communicate through Kafka topics. Synchronous HTTP is used only between the browser, the gateway and a service.
+
+**Why:** Kafka decouples stages.
+- If alert-service is down, detection keeps working, and alerts wait in the topic.
+- New consumers can be added without changing producers. Search and threat-intel were added this way.
+
+**Cost:**
+- Eventual consistency: an alert appears a few hundred milliseconds after its event.
+- More moving parts to operate.
+
+## ADR-002 · Transactional outbox (Accepted)
+
+**Context:** an accepted event must reach Kafka even if Kafka is down at that moment.
+
+**Decision:** write the event and an outbox row in one PostgreSQL transaction. A relay publishes pending rows, using `FOR UPDATE SKIP LOCKED` so that several relays can run safely.
+
+**Rejected alternatives:**
+- *Write to Kafka directly from the request:* an event is lost if the broker is down.
+- *Distributed transactions (2PC/XA):* Kafka does not take part in XA, and 2PC is slow and brittle.
+
+## ADR-003 · At-least-once delivery with idempotent writes (Accepted)
+
+Exactly-once delivery across a database and Kafka is not achievable in practice. Instead, every consumer write is **idempotent**: applying it twice has the same effect as applying it once. Examples:
+- Deterministic alert IDs.
+- `ON CONFLICT DO NOTHING`.
+- Audit rows unique by `(topic, partition, offset)`.
+
+Redelivery is therefore harmless.
+
+## ADR-004 · Keycloak OIDC; every service validates JWTs (Accepted)
+
+The gateway checks tokens and RBAC, and **every service checks them again**, including the `api-gateway` audience. This is defense in depth: a request that bypasses the gateway, for example from inside the Docker network, is still rejected.
+
+## ADR-005 · Shared database, ownership per service (Accepted, revisit later)
+
+Running one PostgreSQL on one VM is the cheapest reliable choice. Each service owns its tables and its Flyway history.
+
+**Later:** one schema and one role per service, so that ownership is enforced by grants instead of convention (audit F17).
+
+## ADR-006 · Single VM with Compose and Caddy (Accepted)
+
+Kubernetes on a 2-OCPU VM would spend its resources running Kubernetes itself. Compose is simpler to explain, debug and recover. Helm remains the documented path for larger infrastructure.
+
+---
+
+## ADR-007 · Two-stage, partition-keyed detection (Accepted, implemented)
+
+**Problem:** audit F1. Threshold and sequence state is per-JVM and events are keyed by a random ID. With 2 or more instances, or after a restart, attacks are missed without any error.
+
+**Key concept:** Kafka guarantees that all records with the **same key** go to the **same partition**, and that a partition is consumed by **one instance** of a group. Stateful logic is correct across N instances only if all the data for one piece of state shares a key.
+
+The difficulty is that different rules group by different fields (`sourceIp`, `username`, `host`), so no single ingestion key fits every rule.
+
+**Options:**
+
+| Option | How | Pros | Cons |
+|---|---|---|---|
+| A. Key events by source IP | Change the ingestion key | Trivial | Rules grouped by user or host are still wrong; one noisy IP creates a hot partition |
+| B. Redis-backed state | Counters and sequences in Redis using Lua scripts | Any instance can process any event | A network round-trip per event per rule; sequence logic must be rewritten in Lua; Redis becomes a source of truth for detections; needs Redis persistence and high availability |
+| **C. Re-key, then stateful stage** | Stage 1 (stateless, any instance) evaluates conditions and emits a `Hit` to `siem.detection.hits` keyed `ruleId\|groupKey`. Stage 2 consumes hits, so all hits for one group go to one instance. State is kept in a **Kafka Streams** state store whose changelog topic restores it after a restart or rebalance | Exact with N instances; survives restarts; no new infrastructure (Kafka Streams is a library); the existing `DetectionEngine` logic is reused inside a Processor | One more topic plus a changelog topic; stage-2 parallelism is bounded by the number of partitions of the hits topic; Kafka Streams is new to the codebase |
+
+**Proposal:** option C.
+- Partition count is the ceiling on parallelism: `siem.detection.hits` with 6 partitions allows up to 6 instances of stage 2.
+- Event time is the event's `timestamp`, as it already is in the engine. Windows are evaluated per group in event time, as the engine already does.
+- Duplicate alerts are still prevented by the deterministic alert ID.
+
+**How it will be proven:**
+1. A Testcontainers test starts 2 detection instances against one topic.
+2. It sends a brute force from one IP, spread over many events.
+3. It asserts exactly one alert.
+4. It repeats the run with a restart mid-attack.
+
+This test will be written first and must **fail on today's code**.
+
+### Implementation (2026-12-10)
+
+**Test results on the v2 code** (`DistributedDetectionIntegrationTest`, real Kafka through Testcontainers):
+
+| Scenario | Before the change | After it |
+|---|---|---|
+| Control: one instance, no restart | 1 alert, correct | 1 alert |
+| Two instances | **0 alerts**: the attack was missed | 1 alert |
+| Restart after 3 of 5 events | **0 alerts**: the count was lost | 1 alert |
+
+**Where the code lives:**
+- **Stage 1:** `EventConsumer`.
+- **Stage 2:** `CorrelationTopology`.
+- **Engine:** split into `extract` (stateless) and `correlate` (pure function over a `CorrelationGroup`).
+  - `evaluate()` runs both steps in memory for the rule sandbox and unit tests.
+  - All 83 existing engine and catalogue tests pass unchanged.
+
+**Choices made during implementation:**
+- **In-memory store plus changelog, not RocksDB.**
+  - The state is small: groups expire after their window.
+  - RocksDB adds off-heap memory, roughly 50 MB or more per partition-store, which does not fit a 448 MB container.
+  - Durability comes from the changelog either way. The cost is that a restart replays that instance's changelog before processing.
+- **Rule changes:** each hit carries the rule version. A newer version clears its group, which replaces the old in-process `reset()`. A disabled rule deletes its groups.
+  - This works across instances without coordination.
+  - Hits from an instance that hasn't applied the change yet are still counted, not dropped.
+- **Expiry:** a wall-clock punctuator deletes groups whose window and suppression ended more than `siem.detection.late-event-grace` ago (default 1 h). This replaces the old limit of 10,000 groups per rule (least-recently-used eviction).
+- **Delivery:** `at_least_once`. Exactly-once (`exactly_once_v2`) would also make the alert output transactional, but downstream consumers would then need `read_committed`. Idempotent IDs already make duplicates harmless.
+- **Failure handling:**
+  - A record that cannot be deserialised is logged and skipped.
+  - A processing exception replaces the stream thread.
+  - `/actuator/health` turns DOWN if the stage stops.
+- **Stage 1 sends:** all output records for one event are sent and *then* awaited together, replacing one blocking send per alert. This is part of finding F8.
+
+**Costs accepted:**
+- Two new topics: `siem.detection.hits`, and the changelog `detection-correlation-correlation-groups-changelog`.
+- The `kafka-streams` jar, which pulls in `rocksdbjni`, so the detection image grows.
+- The integration test adds about 3 minutes to CI.
+
+## ADR-008 · Outbox for audit-relevant events (Proposed)
+
+Move the outbox table and relay into `common` and reuse it in alert-service and incident-service. Analyst actions then reach `siem.audit` with the same guarantee as ingested events (audit F2).
+
+**Cost:** one outbox table per service and one relay thread per service.
+
+## ADR-009 · Hash-chained audit log (Proposed)
+
+**Mechanism:** `hash_n = SHA-256(hash_{n-1} ‖ canonical_json(row_n))`. Changing any past row changes its hash and breaks every later link. A verification endpoint walks the chain.
+
+**Ordering:** audit-service consumes 3 partitions concurrently. Keeping one chain per partition (`chain_id = partition`) means no global lock is needed.
+
+**Limits (to be documented in the UI as well):**
+- The chain is **tamper-evident, not immutable**. An attacker with database write access can recompute the whole chain.
+- Real protection needs the chain head anchored outside the attacker's reach, such as a periodic export to object storage with write-once/object lock. That is a later step.
+
+## ADR-010 · JSON events with a version field; no schema registry yet (Proposed)
+
+**Context:** events are JSON today and validated by Java records plus Bean Validation.
+
+**Decision:**
+- Add `schemaVersion` to the event envelopes and validate on consume (the existing DLT handles failures).
+- Do **not** add a Schema Registry with Avro or Protobuf yet.
+
+**Why:**
+- A registry is another stateful service to run on a 12 GB VM.
+- Every producer and consumer is in this one repository and built together, so compatibility is already checked at compile time.
+
+**Revisit when:** a producer outside this repository appears, such as a separate log shipper.
+
+## ADR-011 · Correlation IDs now, OpenTelemetry later (Proposed)
+
+**Step 1 (S):** carry `X-Correlation-Id` into the MDC, Kafka headers and JSON logs.
+
+**Step 2 (Phase 4):** add the OpenTelemetry Java agent and a collector.
+- Benefit: real cross-service traces.
+- Cost: about 300–500 MB more RAM for a collector and a trace store such as Tempo or Jaeger. That is affordable on A1, but it is a deliberate choice for you to approve.
+
+## ADR-012 · Measure before partitioning or sharding (Proposed)
+
+The order is:
+1. Indexes, which already exist.
+2. Keyset pagination.
+3. Retention.
+4. Monthly partitions on `siem_event`, once a measured table size or slow-query evidence justifies them.
+
+**No sharding:** a single PostgreSQL handles far more than a demo SOC produces. Sharding is documented as a future design only:
+- Shard key: tenant, then time.
+- Trade-offs: cross-shard queries and rebalancing.
+
+## ADR-013 · No multi-tenancy in V3 (Proposed)
+
+Tenancy cuts across every table, cache key, Kafka key and permission, and it is easy to get subtly wrong. A single-organisation SOC does not need it.
+
+**Prepared for later:** cache keys get a namespace prefix now. The future approach would be a `tenant_id` column plus PostgreSQL row-level security.
+
+## ADR-014 · Keep auth-service for now (Proposed)
+
+At 69 lines it adds little. Merging it into the gateway would remove one JVM (about 450 MB). It is deferred because it is a routing and Helm change with no functional gain. To be revisited in Phase 6.
+
+## ADR-015 · CI-built multi-arch images tagged by SHA (Proposed)
+
+**Today:** `deploy.sh` builds images on the VM. Builds are slow on 2 OCPUs, and what gets deployed was never tested as an image.
+
+**Proposal:**
+- CI builds `linux/amd64` and `linux/arm64` images with `docker buildx`.
+- It pushes them to GHCR (free for public repositories) tagged with `sha-<commit>`.
+- `deploy.sh` pulls the exact tags.
+- `latest` is never deployed.
