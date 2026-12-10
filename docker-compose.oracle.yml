@@ -1,0 +1,69 @@
+# Oracle Cloud Always Free overrides (Ampere A1: 2 OCPU / 12 GB, arm64). Layer on top of production:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.oracle.yml up -d
+# deploy.sh adds this file when SIEM_COMPOSE_OVERLAY=docker-compose.oracle.yml. The Hetzner deployment
+# does not use it. Budget and rationale: docs/oracle-cloud.md.
+#
+# Memory is not the constraint here (the stack measures ~3.9 GB of 12 GB); CPU is. Two cores boot
+# eleven JVMs at once, so this file:
+#   1. gives the Java services a longer health-check grace period, so a slow cold boot is not marked
+#      unhealthy (that would stop `up` from starting the gateway and Caddy);
+#   2. limits the JIT to C1 (TieredStopAtLevel=1), which cuts boot CPU and resident memory at a small
+#      cost in peak throughput that a demo-sized workload never needs;
+#   3. bounds the last unbounded services (PostgreSQL, Redis) and container logs, so the whole stack
+#      has a fixed memory and disk ceiling.
+
+x-java-a1: &java-a1 "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k -XX:TieredStopAtLevel=1"
+
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Merged into each service's existing health check: only the timing changes, not the probe.
+x-slow-boot: &slow-boot
+  start_period: 300s
+  retries: 10
+
+x-spring-a1: &spring-a1
+  environment:
+    JAVA_TOOL_OPTIONS: *java-a1
+  healthcheck: *slow-boot
+  logging: *logs
+
+services:
+  api-gateway: *spring-a1
+  auth-service: *spring-a1
+  ingestion-service: *spring-a1
+  detection-service: *spring-a1
+  alert-service: *spring-a1
+  incident-service: *spring-a1
+  threat-intelligence-service: *spring-a1
+  audit-service: *spring-a1
+  search-service: *spring-a1
+
+  keycloak:
+    healthcheck: *slow-boot
+    logging: *logs
+
+  opensearch:
+    healthcheck:
+      start_period: 300s
+    logging: *logs
+
+  kafka:
+    logging: *logs
+
+  postgres:
+    mem_limit: 512m
+    logging: *logs
+
+  redis:
+    # Holds only gateway rate-limit buckets.
+    mem_limit: 128m
+    logging: *logs
+
+  caddy: { logging: *logs }
+  frontend: { logging: *logs }
+  prometheus: { logging: *logs }
+  grafana: { logging: *logs }

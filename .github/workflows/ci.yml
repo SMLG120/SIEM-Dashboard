@@ -135,8 +135,9 @@ jobs:
           SIEM_TLS_MODE=auto
           ENV
           docker compose --env-file ci.env -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+          docker compose --env-file ci.env -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.oracle.yml config --quiet
       - name: Shell syntax
-        run: for f in infrastructure/deploy/*.sh infrastructure/postgres/*.sh scripts/*.sh; do bash -n "$f"; done
+        run: for f in infrastructure/deploy/*.sh infrastructure/deploy/oracle/*.sh infrastructure/postgres/*.sh scripts/*.sh; do bash -n "$f"; done
       - name: Realm template renders to valid JSON with the script client disabled
         run: |
           sed -e 's|__SIEM_DEMO_PASSWORD__|x|g' -e 's|__SIEM_PUBLIC_DEMO_PASSWORD__|x|g' \

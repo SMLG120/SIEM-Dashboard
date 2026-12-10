@@ -10,7 +10,7 @@ The live stack is the same Docker Compose project as local development, plus [`d
 
 ## Server
 
-Any Ubuntu 24.04 VM with 8 vCPU / 16 GB RAM works; the reference is a Hetzner Cloud **CX42**. The address is free via [sslip.io](https://sslip.io): a server at `203.0.113.10` is served at `https://siem.203-0-113-10.sslip.io`.
+Any Ubuntu 24.04 VM with 8 vCPU / 16 GB RAM works; the reference is a Hetzner Cloud **CX42**. For Oracle Cloud's free Ampere A1 (arm64, 2 OCPU / 12 GB), follow [oracle-cloud.md](oracle-cloud.md) instead. The address is free via [sslip.io](https://sslip.io): a server at `203.0.113.10` is served at `https://siem.203-0-113-10.sslip.io`.
 
 ## First deployment
 
