@@ -18,8 +18,8 @@ Every alert records **evidence**: the matched clauses, group key, window, first/
 
 - **Versioned.** Each rule has a `version`; every alert stores the version that produced it. Runtime changes (enable/disable/severity) bump the version and are recorded in `GET /api/rules/{id}/history` and the audit log.
 - **Tested.** Each rule ships `match` and `noMatch` examples. `RuleCatalogueTest` replays them on every build: `match` must fire exactly once and `noMatch` never. Rules without false-positive notes, a valid ATT&CK ID, or examples fail the build.
-- **Bounded state.** Correlation state is capped at 10,000 groups per rule and 1,000 events per group (least-recently-used eviction). Disabling a rule clears its state.
-- **Single instance.** Correlation state lives in memory, so threshold and sequence rules are exact only with one detection instance (or with events partitioned by the grouping key). State is lost on restart, which can delay, but never duplicate, an alert.
+- **Bounded state.** At most 1,000 events per group; a group is deleted once its window and any suppression have passed (plus a 1 h grace for late events). Disabling a rule clears its state, and any new rule version starts its groups afresh.
+- **Scales out and survives restarts.** Threshold and sequence state is partitioned by rule and group key and backed by a Kafka changelog topic, so any number of detection instances give the same result as one, and a restart resumes counting where it stopped ([ADR-007](v3/ARCHITECTURE_DECISIONS.md)). Proven by `DistributedDetectionIntegrationTest`.
 
 ## Testing a rule
 

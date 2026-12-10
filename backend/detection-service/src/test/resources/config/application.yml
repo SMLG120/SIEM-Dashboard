@@ -5,3 +5,5 @@ spring:
       auto-create: false
     listener:
       auto-startup: false
+    streams:
+      auto-startup: false

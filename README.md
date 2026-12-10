@@ -200,7 +200,6 @@ npx playwright install chromium && npm run test:e2e   # 18 UI tests against a mo
 
 ## Roadmap
 
-- Shared correlation state (e.g. Kafka Streams or Redis) so threshold/sequence rules scale across detection instances
 - Kafka SASL/TLS with ACLs and the OpenSearch security plugin for multi-host deployments
 - Opt-in, clearly attributed external threat-intel feeds (e.g. abuse.ch) with expiry
 - Audit export to WORM object storage

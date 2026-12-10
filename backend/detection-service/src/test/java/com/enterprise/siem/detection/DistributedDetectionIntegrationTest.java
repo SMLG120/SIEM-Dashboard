@@ -132,6 +132,7 @@ class DistributedDetectionIntegrationTest {
                 "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(),
                 "--spring.kafka.listener.auto-startup=true",
                 "--spring.kafka.admin.auto-create=true",
+                "--spring.kafka.streams.auto-startup=true",
                 "--siem.detection.state-dir=" + stateRoot.resolve(name),
                 "--spring.kafka.streams.properties.commit.interval.ms=200"));
     }

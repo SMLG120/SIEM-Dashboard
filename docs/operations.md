@@ -14,7 +14,7 @@ PostgreSQL is the system of record. Each service applies its own versioned Flywa
 | `siem_indicator`, `siem_sighting` | threat-intelligence | Analyst/demo indicators and the events that matched them |
 | `siem_audit_log` | audit | Append-only audit trail |
 
-APIs read straight from PostgreSQL, so lists survive restarts. The exception is detection: its correlation state and recent-alert window are in memory, by design.
+APIs read straight from PostgreSQL, so lists survive restarts. Detection's correlation state is restored from its Kafka changelog topic (`detection-correlation-correlation-groups-changelog`) on restart; only its small recent-alert window is in memory.
 
 **Upgrading a v1 database:** start the v2 services against the existing volume. The migrations add columns, tables and indexes without rewriting data. Incident links are backfilled from each incident's `payload`. This was verified on a copy of a v1 database: all 76 events, 64 alerts and 24 incidents were preserved, and 64 links were backfilled. For production, also run `infrastructure/postgres/adopt-app-role.sql` once to move table ownership to the least-privilege `siem_service` role (see [production.md](production.md)).
 

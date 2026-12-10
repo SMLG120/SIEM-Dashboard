@@ -27,6 +27,16 @@ spring:
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
     admin:
       auto-create: true
+    # Stage 2 of detection (ADR-007). The application id is also the consumer group and the prefix of
+    # the changelog topic that restores correlation state after a restart.
+    streams:
+      application-id: detection-correlation
+      state-dir: ${siem.detection.state-dir:${java.io.tmpdir}/siem-detection-streams}
+      properties:
+        commit.interval.ms: 1000
+        num.stream.threads: 1
+        processing.guarantee: at_least_once
+        default.deserialization.exception.handler: org.apache.kafka.streams.errors.LogAndContinueExceptionHandler
 
 server:
   port: ${SERVER_PORT:8083}
