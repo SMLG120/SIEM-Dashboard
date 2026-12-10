@@ -71,9 +71,11 @@ Each service applies its own Flyway migrations with a separate history table (`f
 See [detection-rules.md](detection-rules.md). In summary:
 
 - Rules are `SINGLE`, `THRESHOLD` (count, distinct, sum or periodicity) or `SEQUENCE`.
-- Correlation state is in memory and bounded:
-  - 10,000 groups per rule.
-  - 1,000 events per group.
+- Detection runs in two stages, so threshold and sequence rules give the same answer with any number of instances and across restarts ([ADR-007](v3/ARCHITECTURE_DECISIONS.md)):
+  1. **Stage 1 (stateless, `EventConsumer`):** consumes `siem.events`. SINGLE matches become alerts directly. A match for a stateful rule becomes a *hit* on `siem.detection.hits`, keyed `ruleId|groupKey`.
+  2. **Stage 2 (stateful, `CorrelationTopology`, Kafka Streams):** all hits of one group share a key, so they land on one partition and therefore on one instance. Group state sits in an in-memory store backed by a compacted changelog topic, which restores it after a restart or rebalance.
+- Parallelism of stage 2 is capped by the partition count of `siem.detection.hits` (6 by default, `siem.detection.hits-partitions`).
+- Correlation state is bounded: 1,000 events per group, and a group is deleted once its window and suppression have passed (plus a 1 h late-event grace).
 - Rule changes:
   1. The detection service publishes the change to the compacted `siem.rules` topic.
   2. Each instance applies it.
@@ -100,6 +102,6 @@ See [detection-rules.md](detection-rules.md). In summary:
 
 ## Known limits
 
-- Threshold and sequence rules are exact only with a single detection instance, or when events are partitioned by the grouping key. State is lost on restart.
+- Correlation is at-least-once: after a crash, hits since the last commit are reprocessed, and the group's event-ID set makes that harmless. Raising the `siem.detection.hits` partition count re-maps groups to partitions, so do it with detection stopped.
 - The append-only triggers make tampering *evident* and stop the application from changing history. They do not stop the table owner from disabling them; real immutability needs WORM storage or export.
 - Kafka uses PLAINTEXT, and OpenSearch runs without its security plugin. Both are reachable only on the private Compose network (see [threat-model.md](threat-model.md)).
