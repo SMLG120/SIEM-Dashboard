@@ -3,10 +3,9 @@ package com.enterprise.siem.incident;
 import com.enterprise.siem.common.model.AlertStatus;
 import com.enterprise.siem.common.model.EventSeverity;
 import com.enterprise.siem.common.model.SiemAlert;
+import com.enterprise.siem.common.outbox.TransactionalOutbox;
 import com.enterprise.siem.incident.model.Incident;
 import com.enterprise.siem.incident.model.IncidentStatus;
-import org.apache.kafka.clients.producer.ProducerConfig;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
@@ -15,15 +14,11 @@ import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
-import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({IncidentRepository.class, IncidentService.class, JacksonAutoConfiguration.class,
-        IncidentServiceTest.NoopKafka.class})
+        IncidentServiceTest.Outbox.class})
 class IncidentServiceTest {
 
     @Autowired
@@ -41,6 +36,9 @@ class IncidentServiceTest {
 
     @Autowired
     private IncidentRepository repository;
+
+    @Autowired
+    private JdbcClient jdbc;
 
     @Test
     void aggregatesCorrelatedAlertsIntoOneIncident() {
@@ -66,6 +64,17 @@ class IncidentServiceTest {
         Incident incident = repository.recent(10).getFirst();
         assertEquals(1, incident.relatedAlerts().size());
         assertEquals(1, incident.timeline().size());
+    }
+
+    @Test
+    void everyTimelineEntryIsQueuedInTheOutbox() {
+        Incident incident = service.correlate(alert("a1", "10.0.0.6", EventSeverity.MEDIUM)).orElseThrow();
+        service.updateStatus(incident.id(), IncidentStatus.CONTAINED, "manager");
+
+        List<String> queued = jdbc.sql("SELECT payload FROM siem_incident_outbox WHERE message_key = :id ORDER BY id")
+                .param("id", incident.id()).query(String.class).list();
+        assertEquals(repository.findById(incident.id()).orElseThrow().timeline().size(), queued.size());
+        assertThat(queued.getLast()).contains("\"actor\":\"manager\"");
     }
 
     @Test
@@ -96,19 +105,11 @@ class IncidentServiceTest {
     }
 
     @TestConfiguration
-    static class NoopKafka {
+    static class Outbox {
+        /** The real outbox; its table comes from the service's Flyway migration. */
         @Bean
-        IncidentKafkaConfig incidentKafkaConfig() {
-            DefaultKafkaProducerFactory<String, IncidentEvent> factory = new DefaultKafkaProducerFactory<>(Map.of(
-                    ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, "localhost:1",
-                    ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName(),
-                    ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class.getName()));
-            return new IncidentKafkaConfig(new KafkaTemplate<>(factory) {
-                @Override
-                public CompletableFuture<SendResult<String, IncidentEvent>> send(String topic, String key, IncidentEvent value) {
-                    return CompletableFuture.completedFuture(null);
-                }
-            });
+        TransactionalOutbox transactionalOutbox(JdbcClient jdbc, ObjectMapper json) {
+            return new TransactionalOutbox(jdbc, json, "siem_incident_outbox");
         }
     }
 

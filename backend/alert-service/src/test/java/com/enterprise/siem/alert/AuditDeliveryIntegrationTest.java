@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @SpringBootTest(properties = {
         "spring.kafka.admin.auto-create=false",
-        // Fail fast while the broker is paused, so "lost" is decided within the test's time budget.
+        // Fail fast while the topic is missing, so "lost" is decided within the test's time budget.
         "spring.kafka.producer.properties.max.block.ms=3000",
         "spring.kafka.producer.properties.request.timeout.ms=2000",
         "spring.kafka.producer.properties.delivery.timeout.ms=5000",
