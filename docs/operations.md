@@ -12,7 +12,7 @@ PostgreSQL is the system of record. Each service applies its own versioned Flywa
 | `siem_alert`, `siem_alert_note`, `siem_alert_history`, `siem_alert_outbox` | alert | Alerts with rule version, ATT&CK and evidence; notes; append-only workflow history; outbox for `siem.audit` |
 | `siem_incident`, `siem_incident_alert`, `siem_incident_outbox` | incident | Incidents (timeline and notes in `payload`) and alert links; outbox for `siem.incidents` |
 | `siem_indicator`, `siem_sighting` | threat-intelligence | Analyst/demo indicators and the events that matched them |
-| `siem_audit_log` | audit | Append-only audit trail |
+| `siem_audit_log`, `siem_audit_chain_head`, `siem_audit_chain_start` | audit | Append-only, hash-chained audit trail; the latest link of each chain; where chaining started |
 
 APIs read straight from PostgreSQL, so lists survive restarts. Detection's correlation state is restored from its Kafka changelog topic (`detection-correlation-correlation-groups-changelog`) on restart; only its small recent-alert window is in memory.
 
@@ -26,7 +26,7 @@ APIs read straight from PostgreSQL, so lists survive restarts. Detection's corre
 - After `scripts/ingest-demo-events.sh`: `GET /api/events`, `/api/detection/summary`, `/api/rules`, `/api/alerts`, and `/api/incidents` return data.
 - PostgreSQL persistence: restart a service (e.g. `docker compose restart alert-service`). Alerts and incidents remain listed.
 - v2 scenario: `scripts/ingest-demo-events.sh sample-data/v2-attack-scenario.json`. `GET /api/alerts/search?ruleId=SIEM-1009` then returns an alert, and so does each of `SIEM-1008`…`SIEM-1018` except `SIEM-1013`, and `GET /api/threat-intel/sightings` lists matches.
-- Audit: as a manager, disable and re-enable a rule. `GET /api/audit/events?resourceType=RULE` shows both changes with your username.
+- Audit: as a manager, disable and re-enable a rule. `GET /api/audit/events?resourceType=RULE` shows both changes with your username, and `GET /api/audit/verify` returns `"valid": true`.
 - Dead letters: topics `siem.events.DLT` / `siem.alerts.DLT` stay empty during normal operation. A message there is a poison record worth inspecting.
 - Alert workflow endpoints return `200`: `/api/alerts/{id}/acknowledge|investigate|resolve|reopen|assign|notes`, `/api/alerts/{id}/workflow`.
 - Incident endpoints return `200`: `GET /api/incidents`, `GET /api/incidents/{id}`, `PATCH`, `POST /{id}/notes`, `POST /{id}/alerts`.

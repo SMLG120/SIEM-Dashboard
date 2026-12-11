@@ -191,6 +191,42 @@ test.describe("Platform health", () => {
     await expect(page.getByLabel("Audit trail")).toContainText("RULE_DISABLE");
   });
 
+  test("managers can verify the audit hash chain and see where it is broken", async ({ page }) => {
+    await signInAs(page, ["SOC_MANAGER"]);
+    await mockApi(page, {
+      "GET /api/audit/verify": (route) =>
+        route.fulfill({
+          json: {
+            valid: false,
+            verifiedAt: new Date().toISOString(),
+            chainedEntries: 4,
+            legacyEntries: 0,
+            unchainedEntries: 0,
+            unchainedEntryIds: [],
+            chains: [
+              {
+                chainId: "siem.audit-1",
+                entries: 2,
+                headSeq: 4,
+                valid: false,
+                firstBrokenSeq: 3,
+                firstBrokenEntryId: 41,
+                problem: "entry content does not match its hash (edited?)"
+              }
+            ],
+            limits: "Tamper-evident, not tamper-proof"
+          }
+        })
+    });
+    await page.goto("/platform");
+    await expect(page.getByText("Tamper-evident, not tamper-proof")).toBeVisible();
+    await page.getByRole("button", { name: "Verify integrity" }).click();
+    const status = page.getByRole("status");
+    await expect(status).toContainText("Tampering detected");
+    await expect(status).toContainText("siem.audit-1");
+    await expect(status).toContainText("at entry 3: entry content does not match its hash");
+  });
+
   test("analysts do not see or request the audit trail", async ({ page }) => {
     await signInAs(page, ["SECURITY_ANALYST"]);
     let auditRequested = false;

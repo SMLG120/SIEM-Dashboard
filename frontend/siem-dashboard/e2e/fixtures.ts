@@ -132,7 +132,17 @@ export function defaultRoutes(): Record<string, Handler> {
         resourceId: "SIEM-1004",
         detail: "version=2"
       }
-    ])
+    ]),
+    "GET /api/audit/verify": json({
+      valid: true,
+      verifiedAt: now,
+      chainedEntries: 1,
+      legacyEntries: 0,
+      unchainedEntries: 0,
+      unchainedEntryIds: [],
+      chains: [{ chainId: "siem.rules-0", entries: 1, headSeq: 1, headHash: "a".repeat(64), valid: true }],
+      limits: "Tamper-evident, not tamper-proof"
+    })
   };
 }
 

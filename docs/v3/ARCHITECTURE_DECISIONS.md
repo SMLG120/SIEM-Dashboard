@@ -158,7 +158,7 @@ Move the outbox table and relay into `common` and reuse it in alert-service and 
 - **Proof:** `AuditDeliveryIntegrationTest` acknowledges an alert while Kafka cannot accept the write, then lets Kafka recover. It failed on the old code (the entry never reached `siem.audit`) and passes on the new one. `AuditConsumerTest.outboxRetryAtANewOffsetIsStoredOnce` covers the dedupe.
 - **Not changed:** ingestion keeps its own outbox for now (it has a different table shape and tuning). Merging the two is a follow-up, not a correctness issue. `siem.rules` from detection-service is still a direct send; rule changes are already in the detection service's own store.
 
-## ADR-009 · Hash-chained audit log (Proposed)
+## ADR-009 · Hash-chained audit log (Accepted, implemented)
 
 **Mechanism:** `hash_n = SHA-256(hash_{n-1} ‖ canonical_json(row_n))`. Changing any past row changes its hash and breaks every later link. A verification endpoint walks the chain.
 
@@ -167,6 +167,15 @@ Move the outbox table and relay into `common` and reuse it in alert-service and 
 **Limits (to be documented in the UI as well):**
 - The chain is **tamper-evident, not immutable**. An attacker with database write access can recompute the whole chain.
 - Real protection needs the chain head anchored outside the attacker's reach, such as a periodic export to object storage with write-once/object lock. That is a later step.
+
+**Implementation:**
+- **Chain key refined to topic-partition** (`siem.audit-0`, `siem.rules-2`, ...), not just the partition number. audit-service reads three topics, so "partition 0" alone would interleave three independent orderings.
+- **Hash:** `entry_hash = SHA-256(canonical(entry))`. The canonical form contains a version tag, the chain ID, the sequence number, `prev_hash` and every stored column. Each field is length-prefixed (`<len>:<value>`, `~` for null) rather than JSON, so the encoding has no key-order or escaping choices, and two different entries can never encode to the same bytes. Timestamps are hashed exactly as the `TIMESTAMP` column stores them (microsecond wall clock), so verification doesn't depend on the verifier's time zone. Code: `AuditChain`.
+- **Writing:** `AuditRepository.append` runs in one transaction. It locks the chain's row in `siem_audit_chain_head` (`FOR UPDATE`), skips duplicates (same Kafka coordinates or same outbox message ID), inserts the linked entry, then advances the head. A unique index on `(chain_id, chain_seq)` is the backstop: without the lock, concurrent writers fail loudly on it instead of forking the chain (checked by removing the lock: `AuditChainConcurrencyTest` then fails with a duplicate-key error).
+- **Old rows:** rows written before migration V3 cannot be chained, because the append-only trigger forbids the backfill `UPDATE`. V3 records the highest existing id in `siem_audit_chain_start`. Older unchained rows are reported as `legacyEntries`; any unchained row above that id is tampering.
+- **Verifying:** `GET /api/audit/verify` (ADMIN, SOC_MANAGER) reads one REPEATABLE READ snapshot, walks each chain in pages of 2,000, and reports per chain the first entry that is missing, mislinked or doesn't match its hash. It also compares the chain's end with the head, so deleting the newest entries is caught. The response includes each head hash for external anchoring. The Platform page has a **Verify integrity** button and shows the limits next to it.
+- **Proof:** `AuditChainTest` covers an untouched log, an edited entry (reported at that entry), a deleted middle entry, deleted newest entries (caught by the head), a row inserted without a chain, and a redelivery that must not extend the chain. Each tamper case disables the trigger first, as a table owner could. `AuditChainConcurrencyTest` covers 4 concurrent writers × 25 entries on one chain.
+- **Not built:** anchoring the heads outside the database, and a scheduled verification with a metric/alert. Verification cost grows linearly with the log size.
 
 ## ADR-010 · JSON events with a version field; no schema registry yet (Proposed)
 
