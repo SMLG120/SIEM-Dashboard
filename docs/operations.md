@@ -9,8 +9,8 @@ PostgreSQL is the system of record. Each service applies its own versioned Flywa
 | Table | Owner | Data |
 |-------|-------|------|
 | `siem_event`, `siem_outbox` | ingestion | Events (with `attributes` JSON) and the transactional outbox |
-| `siem_alert`, `siem_alert_note`, `siem_alert_history` | alert | Alerts with rule version, ATT&CK and evidence; notes; append-only workflow history |
-| `siem_incident`, `siem_incident_alert` | incident | Incidents (timeline and notes in `payload`) and alert links |
+| `siem_alert`, `siem_alert_note`, `siem_alert_history`, `siem_alert_outbox` | alert | Alerts with rule version, ATT&CK and evidence; notes; append-only workflow history; outbox for `siem.audit` |
+| `siem_incident`, `siem_incident_alert`, `siem_incident_outbox` | incident | Incidents (timeline and notes in `payload`) and alert links; outbox for `siem.incidents` |
 | `siem_indicator`, `siem_sighting` | threat-intelligence | Analyst/demo indicators and the events that matched them |
 | `siem_audit_log` | audit | Append-only audit trail |
 
@@ -65,4 +65,4 @@ docker compose start alert-service incident-service
 
 **Rule change returns `503`.** The detection service publishes the change to Kafka *before* applying it, so it is never applied on only one instance. Check that Kafka is healthy and retry.
 
-**Audit log is missing an alert change.** Alert history is forwarded to `siem.audit` after commit, on a best-effort basis. The authoritative copy is always `GET /api/alerts/{id}/history`.
+**Audit log is missing an alert or incident change.** Both services queue audit messages in an outbox table that commits with the change (ADR-008), so a missing entry means it is still pending, not lost. Check `siem_outbox_pending{outbox="siem_alert_outbox"}` (or `siem_incident_outbox`) and `siem_outbox_oldest_pending_seconds` on the service's `/actuator/prometheus`; the row's `last_error` column says why Kafka refused it. Entries are delivered once Kafka accepts them. The authoritative copy is still `GET /api/alerts/{id}/history` or the incident timeline.

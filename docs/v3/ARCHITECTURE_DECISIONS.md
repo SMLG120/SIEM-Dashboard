@@ -143,11 +143,20 @@ This test will be written first and must **fail on today's code**.
 - The `kafka-streams` jar, which pulls in `rocksdbjni`, so the detection image grows.
 - The integration test adds about 3 minutes to CI.
 
-## ADR-008 · Outbox for audit-relevant events (Proposed)
+## ADR-008 · Outbox for audit-relevant events (Accepted, implemented)
 
 Move the outbox table and relay into `common` and reuse it in alert-service and incident-service. Analyst actions then reach `siem.audit` with the same guarantee as ingested events (audit F2).
 
 **Cost:** one outbox table per service and one relay thread per service.
+
+**Implementation:**
+- `common/outbox`: `TransactionalOutbox.append(topic, key, payload)` inserts a row in the caller's transaction and refuses to run outside one. `ServiceOutboxRelay` claims rows with `FOR UPDATE SKIP LOCKED`, sends a batch, waits for the acknowledgements in order, marks the acknowledged prefix published, and retries the rest on the next tick. It uses its own idempotent `acks=all` producer. `SiemOutboxAutoConfiguration` turns both on when a service sets `siem.outbox.table`.
+- Each service owns its table through its own Flyway migration: `siem_alert_outbox` (alert V3) and `siem_incident_outbox` (incident V3).
+- `AlertService.history()` and `IncidentService` write to the outbox instead of the after-commit `kafka.send`. The analyst's request no longer waits on Kafka (`max.block.ms`) during an outage.
+- **Duplicates:** a relay retry can land at a new Kafka offset, which `uq_audit_source` (topic, partition, offset) cannot detect. Every message therefore carries a `siem-message-id` header. audit-service V2 stores it in `source_message_id` under a partial unique index, and the insert uses `ON CONFLICT DO NOTHING`.
+- **Metrics:** `siem_outbox_pending`, `siem_outbox_oldest_pending_seconds`, `siem_outbox_published_total`, `siem_outbox_publish_failures_total`, each tagged `outbox=<table>`.
+- **Proof:** `AuditDeliveryIntegrationTest` acknowledges an alert while Kafka cannot accept the write, then lets Kafka recover. It failed on the old code (the entry never reached `siem.audit`) and passes on the new one. `AuditConsumerTest.outboxRetryAtANewOffsetIsStoredOnce` covers the dedupe.
+- **Not changed:** ingestion keeps its own outbox for now (it has a different table shape and tuning). Merging the two is a follow-up, not a correctness issue. `siem.rules` from detection-service is still a direct send; rule changes are already in the detection service's own store.
 
 ## ADR-009 · Hash-chained audit log (Proposed)
 

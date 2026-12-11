@@ -111,7 +111,7 @@ Each finding states:
   3. That state lives in a **Kafka Streams state store backed by a changelog topic**, so it survives restarts and rebalances.
   - No new infrastructure is needed: Kafka Streams is a library on top of the Kafka you already run.
 
-#### F2 · Analyst actions reach the audit log only on a best-effort basis (Size M, Now)
+#### F2 · Analyst actions reach the audit log only on a best-effort basis (Size M, Now) · **Fixed (ADR-008)**
 - **Exists:**
   - Alert transitions send to `siem.audit` *after* commit with a send that nothing waits for (`AlertService.java:64`).
   - Incident events are sent the same way (`IncidentKafkaConfig.java:36`).

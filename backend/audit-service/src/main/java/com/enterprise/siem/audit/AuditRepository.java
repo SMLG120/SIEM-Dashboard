@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Repository
 public class AuditRepository {
@@ -18,15 +19,20 @@ public class AuditRepository {
         this.jdbc = jdbc;
     }
 
-    /** @return false when this Kafka record was already stored (redelivery). */
+    /**
+     * @param messageId the outbox message ID, or null when the producer has none
+     * @return false when this record was already stored: the same Kafka coordinates (redelivery) or the
+     *         same message ID (an outbox relay retry that landed at a new offset)
+     */
     public boolean append(Instant occurredAt, String actor, String action, String resourceType, String resourceId,
-                          String detail, String topic, int partition, long offset) {
+                          String detail, String topic, int partition, long offset, UUID messageId) {
         return jdbc.sql("""
                         INSERT INTO siem_audit_log (occurred_at, recorded_at, actor, action, resource_type, resource_id,
-                                                    detail, source_topic, source_partition, source_offset)
+                                                    detail, source_topic, source_partition, source_offset,
+                                                    source_message_id)
                         VALUES (:occurredAt, :recordedAt, :actor, :action, :resourceType, :resourceId, :detail,
-                                :topic, :partition, :offset)
-                        ON CONFLICT ON CONSTRAINT uq_audit_source DO NOTHING
+                                :topic, :partition, :offset, :messageId)
+                        ON CONFLICT DO NOTHING
                         """)
                 .param("occurredAt", Timestamp.from(occurredAt))
                 .param("recordedAt", Timestamp.from(Instant.now()))
@@ -36,6 +42,7 @@ public class AuditRepository {
                 .param("resourceId", truncate(resourceId, 128))
                 .param("detail", truncate(detail, 1000))
                 .param("topic", topic).param("partition", partition).param("offset", offset)
+                .param("messageId", messageId)
                 .update() == 1;
     }
 

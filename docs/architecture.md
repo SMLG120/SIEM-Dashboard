@@ -46,8 +46,8 @@ Every security-relevant change ends up in an append-only audit log. Other stores
 | api-gateway | routing, edge RBAC, rate limiting, request-size limit, `X-Correlation-Id` | — | — |
 | ingestion | `siem_event`, `siem_outbox` | — | `siem.events` (via outbox relay) |
 | detection | rule catalogue (JSON + runtime changes) | `siem.events`, `siem.rules` | `siem.alerts`, `siem.rules` |
-| alert | `siem_alert`, `siem_alert_note`, `siem_alert_history` | `siem.alerts` | `siem.audit` |
-| incident | `siem_incident`, `siem_incident_alert` | `siem.alerts` | `siem.incidents` |
+| alert | `siem_alert`, `siem_alert_note`, `siem_alert_history`, `siem_alert_outbox` | `siem.alerts` | `siem.audit` (via outbox relay) |
+| incident | `siem_incident`, `siem_incident_alert`, `siem_incident_outbox` | `siem.alerts` | `siem.incidents` (via outbox relay) |
 | search | OpenSearch indices `siem-events`, `siem-alerts` | `siem.events`, `siem.alerts` | — |
 | threat-intelligence | `siem_indicator`, `siem_sighting` | `siem.events` | — |
 | audit | `siem_audit_log` | `siem.rules`, `siem.audit`, `siem.incidents` | — |
@@ -64,7 +64,7 @@ Each service applies its own Flyway migrations with a separate history table (`f
   - Sightings are unique per (indicator, event, field).
   - Audit rows are unique per (topic, partition, offset).
 - **Poison records:** a record that can never succeed (unparseable, or failing validation) goes to `<topic>.DLT` after the shared error handler stops retrying. It does not block the partition.
-- **Workflow writes:** alert and incident transitions run in one database transaction with a `SELECT … FOR UPDATE` on the row. History and timeline entries commit with the change. Notifications to `siem.audit` and `siem.incidents` are sent *after* commit, on a best-effort basis.
+- **Workflow writes:** alert and incident transitions run in one database transaction with a `SELECT … FOR UPDATE` on the row. History and timeline entries commit with the change, and so do their `siem.audit` / `siem.incidents` messages: they are written to the service's outbox table in the same transaction and published by a relay (ADR-008), so a Kafka outage delays the audit copy instead of losing it. Each message carries a `siem-message-id` header; audit-service stores it under a unique index, so a relay retry is not recorded twice.
 
 ## Detection engine
 

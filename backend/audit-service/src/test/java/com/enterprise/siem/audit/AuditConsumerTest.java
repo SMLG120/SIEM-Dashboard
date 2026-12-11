@@ -1,5 +1,6 @@
 package com.enterprise.siem.audit;
 
+import com.enterprise.siem.common.outbox.TransactionalOutbox;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,8 +10,10 @@ import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -69,6 +72,19 @@ class AuditConsumerTest {
         consumer.onRecord(record("siem.audit", 7, json));
         consumer.onRecord(record("siem.audit", 7, json));
         assertThat(repository.search(null, "ALERT", "A-2", null, 10)).hasSize(1);
+    }
+
+    @Test
+    void outboxRetryAtANewOffsetIsStoredOnce() {
+        String json = "{\"alertId\":\"A-4\",\"action\":\"ACKNOWLEDGED\",\"actor\":\"m\",\"occurredAt\":\"2026-12-10T10:00:00Z\"}";
+        String messageId = UUID.randomUUID().toString();
+        for (long offset : new long[]{30, 31}) { // the relay re-sent the same outbox row
+            ConsumerRecord<String, String> record = record("siem.audit", offset, json);
+            record.headers().add(TransactionalOutbox.MESSAGE_ID_HEADER, messageId.getBytes(StandardCharsets.UTF_8));
+            consumer.onRecord(record);
+        }
+        consumer.onRecord(record("siem.audit", 32, json)); // no header: a distinct legacy record
+        assertThat(repository.search(null, "ALERT", "A-4", null, 10)).hasSize(2);
     }
 
     @Test

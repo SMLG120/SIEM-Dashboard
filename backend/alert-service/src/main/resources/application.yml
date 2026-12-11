@@ -55,3 +55,8 @@ management:
     health:
       probes:
         enabled: true
+
+# Transactional outbox (ADR-008): siem.audit messages commit with the change, then a relay publishes them.
+siem:
+  outbox:
+    table: siem_alert_outbox

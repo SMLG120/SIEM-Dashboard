@@ -1,5 +1,6 @@
 package com.enterprise.siem.alert;
 
+import com.enterprise.siem.common.outbox.SiemOutboxAutoConfiguration;
 import com.enterprise.siem.common.model.AlertStatus;
 import com.enterprise.siem.common.model.EventSeverity;
 import com.enterprise.siem.common.model.SiemAlert;
@@ -20,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({AlertRepository.class, AlertService.class})
-@ImportAutoConfiguration(JacksonAutoConfiguration.class)
+// AlertService writes history through the outbox (ADR-008)
+@ImportAutoConfiguration({JacksonAutoConfiguration.class, SiemOutboxAutoConfiguration.class})
 class AlertRepositoryTest {
 
     @Autowired

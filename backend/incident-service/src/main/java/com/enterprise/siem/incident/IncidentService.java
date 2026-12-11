@@ -2,6 +2,7 @@ package com.enterprise.siem.incident;
 
 import com.enterprise.siem.common.model.EventSeverity;
 import com.enterprise.siem.common.model.SiemAlert;
+import com.enterprise.siem.common.outbox.TransactionalOutbox;
 import com.enterprise.siem.incident.model.Incident;
 import com.enterprise.siem.incident.model.IncidentNote;
 import com.enterprise.siem.incident.model.IncidentStatus;
@@ -11,8 +12,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
@@ -22,18 +21,19 @@ import java.util.function.UnaryOperator;
 
 /**
  * Incident lifecycle. PostgreSQL is the source of truth: every change locks the incident row,
- * applies the change and appends the timeline entry in one transaction. Notifications on
- * {@code siem.incidents} are sent only after the transaction commits.
+ * applies the change and appends the timeline entry in one transaction. The matching
+ * {@code siem.incidents} messages are written to the outbox in that same transaction (ADR-008), so
+ * the audit log receives every timeline entry even if Kafka is down when it commits.
  */
 @Service
 public class IncidentService {
     private static final Logger log = LoggerFactory.getLogger(IncidentService.class);
 
-    private final IncidentKafkaConfig kafka;
+    private final TransactionalOutbox outbox;
     private final IncidentRepository repository;
 
-    public IncidentService(IncidentKafkaConfig kafka, IncidentRepository repository) {
-        this.kafka = kafka;
+    public IncidentService(TransactionalOutbox outbox, IncidentRepository repository) {
+        this.outbox = outbox;
         this.repository = repository;
     }
 
@@ -63,7 +63,7 @@ public class IncidentService {
                                 current.severity() + " -> " + alert.severity() + " (linked alert)"));
             }
             repository.save(updated);
-            notifyAfterCommit(updated, current.timeline().size());
+            queueNotifications(updated, current.timeline().size());
             return Optional.of(updated);
         }
 
@@ -76,7 +76,7 @@ public class IncidentService {
                                 : "Incident created from alert " + alert.id()));
         repository.save(created);
         log.info("Created incident {} for alert {}", created.id(), alert.id());
-        notifyAfterCommit(created, 0);
+        queueNotifications(created, 0);
         return Optional.of(created);
     }
 
@@ -86,7 +86,7 @@ public class IncidentService {
                         severity == null ? EventSeverity.MEDIUM : severity)
                 .appendTimeline(new TimelineEntry(Instant.now(), actor, "INCIDENT_CREATED", "Manually created by " + actor));
         repository.save(incident);
-        notifyAfterCommit(incident, 0);
+        queueNotifications(incident, 0);
         return incident;
     }
 
@@ -156,27 +156,16 @@ public class IncidentService {
         Incident updated = updater.apply(current);
         if (updated != current) {
             repository.save(updated);
-            notifyAfterCommit(updated, current.timeline().size());
+            queueNotifications(updated, current.timeline().size());
         }
         return updated;
     }
 
-    /** Publishes one event per timeline entry added since {@code previousTimelineSize}, after commit. */
-    private void notifyAfterCommit(Incident incident, int previousTimelineSize) {
-        List<IncidentEvent> events = incident.timeline().stream().skip(previousTimelineSize)
+    /** Queues one {@code siem.incidents} message per timeline entry added since {@code previousTimelineSize}. */
+    private void queueNotifications(Incident incident, int previousTimelineSize) {
+        incident.timeline().stream().skip(previousTimelineSize)
                 .map(t -> new IncidentEvent(incident.id(), incident.title(), t.action(), t.occurredAt(), t.actor(), t.detail()))
-                .toList();
-        Runnable send = () -> events.forEach(kafka::publish);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    send.run();
-                }
-            });
-        } else {
-            send.run();
-        }
+                .forEach(event -> outbox.append(IncidentKafkaConfig.INCIDENTS_TOPIC, event.incidentId(), event));
     }
 
     private static String newId() {

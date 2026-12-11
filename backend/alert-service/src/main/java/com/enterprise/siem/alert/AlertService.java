@@ -1,5 +1,6 @@
 package com.enterprise.siem.alert;
 
+import com.enterprise.siem.common.outbox.TransactionalOutbox;
 import com.enterprise.siem.common.model.AlertStatus;
 import com.enterprise.siem.common.model.SiemAlert;
 import org.springframework.stereotype.Service;
@@ -28,45 +29,30 @@ public class AlertService {
     );
 
     public static final String AUDIT_TOPIC = "siem.audit";
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AlertService.class);
 
     private final AlertRepository repository;
     private final Clock clock;
-    private final org.springframework.kafka.core.KafkaTemplate<String, Object> kafka;
+    private final TransactionalOutbox outbox;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public AlertService(AlertRepository repository,
-                        org.springframework.beans.factory.ObjectProvider<org.springframework.kafka.core.KafkaTemplate<String, Object>> kafka) {
-        this(repository, Clock.systemUTC(), kafka.getIfAvailable());
+    public AlertService(AlertRepository repository, TransactionalOutbox outbox) {
+        this(repository, Clock.systemUTC(), outbox);
     }
 
-    AlertService(AlertRepository repository, Clock clock,
-                 org.springframework.kafka.core.KafkaTemplate<String, Object> kafka) {
+    AlertService(AlertRepository repository, Clock clock, TransactionalOutbox outbox) {
         this.repository = repository;
         this.clock = clock;
-        this.kafka = kafka;
+        this.outbox = outbox;
     }
 
     /**
-     * Writes the history row in the caller's transaction, then forwards it to the central audit log
-     * after commit. siem_alert_history is authoritative; the topic copy is best effort.
+     * Writes the history row and its {@code siem.audit} message in the caller's transaction (ADR-008):
+     * both commit or neither does, and the outbox relay delivers the message even if Kafka is down at
+     * commit time. The analyst's request never waits on Kafka.
      */
     private void history(AlertHistoryEntry entry) {
         repository.appendHistory(entry);
-        if (kafka == null || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            return;
-        }
-        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        try {
-                            kafka.send(AUDIT_TOPIC, entry.alertId(), entry);
-                        } catch (RuntimeException e) {
-                            log.warn("Could not forward alert history to {}: {}", AUDIT_TOPIC, e.getMessage());
-                        }
-                    }
-                });
+        outbox.append(AUDIT_TOPIC, entry.alertId(), entry);
     }
 
     /** Stores an alert from the detection pipeline; redeliveries are no-ops. */
