@@ -159,7 +159,7 @@ Each finding states:
 
 ### 4.3 Performance bottlenecks
 
-#### F8 · Outbox relay and alert publishing wait on every single message (Size S, Now)
+#### F8 · Outbox relay and alert publishing wait on every single message (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:**
   - `OutboxRelay.java:85` calls `kafkaTemplate.send(...).get(...)` inside the loop, once per message.
   - `EventConsumer.java:75` does the same for each alert.
@@ -168,6 +168,15 @@ Each finding states:
   - Send the whole batch first, then wait on all the futures together. Kafka batches the sends internally.
   - Enable the idempotent producer, so retries cannot create duplicates.
   - Expect a large improvement, but the number will be **measured before and after**, not promised.
+- **Outcome:** detection's half was already fixed by ADR-007 (`EventConsumer` sends all of an event's output, then waits once). Ingestion's relay now sends a whole locked batch, waits for the acknowledgements in order, marks the acknowledged prefix in one `UPDATE`, and stops at the first failure so order is kept. `acks=all` + `enable.idempotence` were already explicit in ingestion and are now explicit in detection (they are also Kafka's defaults since 3.0).
+- **Measured** with `OutboxRelayBenchmarkTest` (opt-in: `-Dsiem.benchmark=true`): drain 5,000 queued events into a single-node Kafka 3.7 broker (Testcontainers) on the development Mac (Docker Desktop, 10 CPUs), batch size 200, 3 runs after a 500-event warm-up:
+
+  | | run 1 | run 2 | run 3 |
+  |---|---|---|---|
+  | Before (wait per message) | 135 events/s (37.1 s) | 137 events/s (36.6 s) | 143 events/s (34.9 s) |
+  | After (wait per batch) | 16,004 events/s (0.31 s) | 20,143 events/s (0.25 s) | 21,643 events/s (0.23 s) |
+
+  About 7 ms per message before: one broker round-trip plus the producer's `linger.ms` (5 ms by default in Kafka clients 4.x), paid one message at a time. These are local-broker numbers; on a real network the old design loses more, because it pays the extra latency per message instead of per batch. Not measured: the Oracle A1 host, a multi-broker cluster.
 
 #### F9 · Alert list uses OFFSET pagination and COUNT(*) (Size S, Now)
 - **Exists:** `AlertRepository.java:197-202` runs `COUNT(*)` and then `LIMIT … OFFSET …`. Events already use keyset (cursor) pagination (`EventRepository.java:101`), and audit and incidents use plain `LIMIT`.
@@ -208,10 +217,11 @@ Each finding states:
 - **Fix:** put the setting in shared config in `common`.
 - **Outcome:** the premise was out of date. Spring Boot 4.1 already defaults to `server.shutdown=graceful` with a 30 s phase timeout, so every service drains on SIGTERM. The real gap was the container runtime: no `stop_grace_period` was set, so the engine default applied. On the Docker Desktop used for verification that default is 1 s, and api-gateway was SIGKILLed (exit 137) on every stop; with `docker stop -t 30` it exits cleanly (143) in 2.4 s. Fixed with `stop_grace_period: 40s` on every Spring service in Compose and `terminationGracePeriodSeconds: 40` in Helm (the Kubernetes default, 30 s, equals Boot's phase timeout and leaves no margin). Measured afterwards: gateway exit 143 in 2.6 s.
 
-#### F14 · "Recent alerts" lives in detection-service memory (Size S, Now)
+#### F14 · "Recent alerts" lives in detection-service memory (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** `RecentAlertStore` is an in-JVM list read by `DetectionSummaryController`.
 - **Consequence:** with 2 instances, each returns a different list, and a restart empties it.
 - **Fix:** serve recent alerts from alert-service, whose PostgreSQL data is authoritative, and remove the store.
+- **Outcome:** removed `RecentAlertStore`, the `recentAlerts` field of `GET /api/detection/summary` and `GET /api/detection/alerts/{id}`. Nothing used them: the dashboard, the e2e tests and the scripts already read alerts from alert-service, which serves the same data from PostgreSQL (`GET /api/alerts/{id}`, `GET /api/alerts/search?sort=created`). The summary keeps its per-instance counters, documented as such.
 
 #### F15 · Layering is "package by feature" with no internal boundaries (Size M, incremental)
 - **Exists:** each service is one flat package in which controller, service, repository and records sit side by side. This is fine at about 1,000 lines per service.

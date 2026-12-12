@@ -56,10 +56,14 @@ public class OutboxRepository {
                 .list();
     }
 
-    public void markPublished(long id, Instant at) {
-        jdbc.sql("UPDATE siem_event_outbox SET published_at = :at, last_error = NULL WHERE id = :id")
+    /** Marks a batch in one statement (the relay's acknowledged prefix). */
+    public void markPublished(List<Long> ids, Instant at) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        jdbc.sql("UPDATE siem_event_outbox SET published_at = :at, last_error = NULL WHERE id IN (:ids)")
                 .param("at", Timestamp.from(at))
-                .param("id", id)
+                .param("ids", ids)
                 .update();
     }
 

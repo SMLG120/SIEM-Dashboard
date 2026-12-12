@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -18,7 +19,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -26,8 +29,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Publishes outbox rows to Kafka in insertion order and marks each one only after the broker
- * acknowledges it ({@code acks=all}). On the first failure the batch stops, so a broker outage
- * simply leaves rows pending until the next tick; nothing is skipped or reordered.
+ * acknowledges it ({@code acks=all}). A failure leaves that row and everything after it pending until
+ * the next tick, so a broker outage skips nothing; see {@link #relayBatch()} for ordering.
  */
 @Component
 @ConditionalOnProperty(name = "siem.outbox.relay-enabled", havingValue = "true", matchIfMissing = true)
@@ -76,35 +79,57 @@ public class OutboxRelay {
         } while (sent == batchSize); // drain a backlog quickly, then go back to polling
     }
 
-    /** @return number of rows published in this batch. */
+    /**
+     * Publishes one locked batch: every send is issued first, so the producer can pack them into a few
+     * requests, then the acknowledgements are awaited in order (F8). Waiting on each send before the next
+     * capped throughput at one broker round-trip plus {@code linger.ms} per event.
+     *
+     * <p>Only the acknowledged prefix is marked published. At the first failure the rest of the batch
+     * stays pending and is retried on the next tick, in the same order. Records after the failed one may
+     * already be in Kafka; they are sent again, and consumers drop the duplicates by event ID. The
+     * idempotent producer ({@code acks=all}, {@code enable.idempotence}) keeps its own retries from
+     * duplicating or reordering records within a partition.
+     *
+     * @return number of rows published in this batch.
+     */
     int relayBatch() {
         Integer count = transactions.execute(status -> {
             List<OutboxRepository.OutboxMessage> batch = outbox.lockPending(batchSize);
-            int ok = 0;
+            List<CompletableFuture<SendResult<String, SecurityEvent>>> sends = new ArrayList<>(batch.size());
             for (OutboxRepository.OutboxMessage message : batch) {
                 try {
                     SecurityEvent event = objectMapper.readValue(message.payload(), SecurityEvent.class);
                     ProducerRecord<String, SecurityEvent> record = new ProducerRecord<>(message.topic(), message.key(), event);
                     CorrelationId.addTo(record.headers(), message.correlationId());
-                    kafkaTemplate.send(record)
-                            .get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
-                    outbox.markPublished(message.id(), Instant.now());
-                    ok++;
+                    sends.add(kafkaTemplate.send(record));
+                } catch (RuntimeException e) {
+                    sends.add(CompletableFuture.failedFuture(e)); // e.g. an unreadable payload: stop here
+                    break;
+                }
+            }
+            long deadline = System.nanoTime() + sendTimeout.toNanos();
+            List<Long> acknowledged = new ArrayList<>(sends.size());
+            for (int i = 0; i < sends.size(); i++) {
+                OutboxRepository.OutboxMessage message = batch.get(i);
+                try {
+                    sends.get(i).get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                    acknowledged.add(message.id());
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     outbox.markFailed(message.id(), "interrupted");
                     break;
-                } catch (ExecutionException | TimeoutException | RuntimeException e) {
+                } catch (ExecutionException | TimeoutException e) {
                     failures.increment();
                     String reason = e instanceof ExecutionException && e.getCause() != null
                             ? e.getCause().toString() : e.toString();
                     outbox.markFailed(message.id(), reason);
                     log.warn("Outbox publish of event {} failed (attempt {}): {}", message.eventId(),
                             message.attempts() + 1, reason);
-                    break; // preserve order: retry this row first on the next tick
+                    break; // preserve order: retry from this row on the next tick
                 }
             }
-            return ok;
+            outbox.markPublished(acknowledged, Instant.now());
+            return acknowledged.size();
         });
         int sent = count == null ? 0 : count;
         published.increment(sent);
