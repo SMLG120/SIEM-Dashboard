@@ -200,10 +200,11 @@ Each finding states:
 
 ### 4.4 Reliability and architecture
 
-#### F13 · Graceful shutdown is configured only in ingestion (Size S, Now)
+#### F13 · Graceful shutdown is configured only in ingestion (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** `server.shutdown: graceful` is set only in `ingestion-service/application.yml`.
 - **Consequence:** during a deploy, other services can cut off in-flight HTTP requests and stop consumers in the middle of a batch. Redelivery is safe because writes are idempotent, but it is untidy and it lengthens rebalances.
 - **Fix:** put the setting in shared config in `common`.
+- **Outcome:** the premise was out of date. Spring Boot 4.1 already defaults to `server.shutdown=graceful` with a 30 s phase timeout, so every service drains on SIGTERM. The real gap was the container runtime: no `stop_grace_period` was set, so the engine default applied. On the Docker Desktop used for verification that default is 1 s, and api-gateway was SIGKILLed (exit 137) on every stop; with `docker stop -t 30` it exits cleanly (143) in 2.4 s. Fixed with `stop_grace_period: 40s` on every Spring service in Compose and `terminationGracePeriodSeconds: 40` in Helm (the Kubernetes default, 30 s, equals Boot's phase timeout and leaves no margin). Measured afterwards: gateway exit 143 in 2.6 s.
 
 #### F14 · "Recent alerts" lives in detection-service memory (Size S, Now)
 - **Exists:** `RecentAlertStore` is an in-JVM list read by `DetectionSummaryController`.
