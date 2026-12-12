@@ -93,7 +93,6 @@ public class CorrelationTopology {
                                DetectionRuleRepository rules,
                                DetectionEngine engine,
                                DetectionMetrics metrics,
-                               RecentAlertStore recentAlerts,
                                @Value("${siem.detection.expiry-interval:60s}") Duration expiryInterval,
                                @Value("${siem.detection.late-event-grace:1h}") Duration lateEventGrace) {
         JacksonJsonSerde<CorrelationHit> hitSerde = new JacksonJsonSerde<>(CorrelationHit.class).ignoreTypeHeaders();
@@ -105,7 +104,7 @@ public class CorrelationTopology {
         builder.addStateStore(Stores.keyValueStoreBuilder(
                 Stores.inMemoryKeyValueStore(STORE), Serdes.String(), groupSerde));
         KStream<String, SiemAlert> alerts = builder.stream(HITS_TOPIC, Consumed.with(Serdes.String(), hitSerde))
-                .process(() -> new CorrelationProcessor(rules, engine, metrics, recentAlerts, expiryInterval,
+                .process(() -> new CorrelationProcessor(rules, engine, metrics, expiryInterval,
                         lateEventGrace), STORE);
         alerts.to(EventConsumer.ALERTS_TOPIC, Produced.with(Serdes.String(), alertSerde));
         return alerts;
@@ -127,18 +126,16 @@ public class CorrelationTopology {
         private final DetectionRuleRepository rules;
         private final DetectionEngine engine;
         private final DetectionMetrics metrics;
-        private final RecentAlertStore recentAlerts;
         private final Duration expiryInterval;
         private final Duration lateEventGrace;
         private ProcessorContext<String, SiemAlert> context;
         private KeyValueStore<String, CorrelationGroup> store;
 
         CorrelationProcessor(DetectionRuleRepository rules, DetectionEngine engine, DetectionMetrics metrics,
-                             RecentAlertStore recentAlerts, Duration expiryInterval, Duration lateEventGrace) {
+                             Duration expiryInterval, Duration lateEventGrace) {
             this.rules = rules;
             this.engine = engine;
             this.metrics = metrics;
-            this.recentAlerts = recentAlerts;
             this.expiryInterval = expiryInterval;
             this.lateEventGrace = lateEventGrace;
         }
@@ -180,7 +177,6 @@ public class CorrelationTopology {
             store.put(key, group);
             alert.ifPresent(a -> {
                 context.forward(record.withKey(a.id()).withValue(a));
-                recentAlerts.add(a);
                 metrics.alertGenerated(a, hit.event());
                 log.info("Rule {} v{} fired for {} -> alert {}", a.ruleId(), a.ruleVersion(), hit.groupKey(), a.id());
             });
