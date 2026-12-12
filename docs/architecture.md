@@ -50,7 +50,7 @@ Every security-relevant change ends up in an append-only audit log. Other stores
 | incident | `siem_incident`, `siem_incident_alert`, `siem_incident_outbox` | `siem.alerts` | `siem.incidents` (via outbox relay) |
 | search | OpenSearch indices `siem-events`, `siem-alerts` | `siem.events`, `siem.alerts` | — |
 | threat-intelligence | `siem_indicator`, `siem_sighting` | `siem.events` | — |
-| audit | `siem_audit_log` | `siem.rules`, `siem.audit`, `siem.incidents` | — |
+| audit | `siem_audit_log`, `siem_audit_chain_head`, `siem_audit_chain_start` | `siem.rules`, `siem.audit`, `siem.incidents` | — |
 | auth | Keycloak integration facade | — | — |
 
 Each service applies its own Flyway migrations with a separate history table (`flyway_history_<service>`) in the shared `siem` database. In production it connects as the non-superuser `siem_service` role.
@@ -103,5 +103,5 @@ See [detection-rules.md](detection-rules.md). In summary:
 ## Known limits
 
 - Correlation is at-least-once: after a crash, hits since the last commit are reprocessed, and the group's event-ID set makes that harmless. Raising the `siem.detection.hits` partition count re-maps groups to partitions, so do it with detection stopped.
-- The append-only triggers make tampering *evident* and stop the application from changing history. They do not stop the table owner from disabling them; real immutability needs WORM storage or export.
+- The append-only triggers stop the application from changing history, but not the table owner, who can disable them. On top of that, the audit log is **hash-chained** (ADR-009): each entry stores the SHA-256 of its content plus the previous entry's hash, in one chain per source topic-partition, with the latest link kept in `siem_audit_chain_head`. `GET /api/audit/verify` recomputes every chain and reports the first edited, deleted or inserted entry. This is tamper-*evident*, not tamper-proof: someone with database write access can rebuild a whole chain and its head. Detecting that needs the head hashes (returned by `/verify`) recorded outside the database, e.g. in WORM storage; that is not built yet. Entries written before the chain migration are reported as legacy and cannot be verified.
 - Kafka uses PLAINTEXT, and OpenSearch runs without its security plugin. Both are reachable only on the private Compose network (see [threat-model.md](threat-model.md)).

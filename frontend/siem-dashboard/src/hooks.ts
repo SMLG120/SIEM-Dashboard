@@ -10,6 +10,7 @@ import {
   type AlertStatus,
   type AlertSummary,
   type AuditEntry,
+  type AuditVerification,
   type Indicator,
   type IndicatorType,
   type IncidentNote,
@@ -328,6 +329,13 @@ export function useDeactivateIndicator() {
   return useMutation({
     mutationFn: (id: string) => apiDelete(`/api/threat-intel/indicators/${id}`),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["indicators"] })
+  });
+}
+
+/** On demand: recomputes every audit hash chain, so it reads the whole log. */
+export function useVerifyAuditChain() {
+  return useMutation({
+    mutationFn: () => apiGet<AuditVerification>("/api/audit/verify")
   });
 }
 
