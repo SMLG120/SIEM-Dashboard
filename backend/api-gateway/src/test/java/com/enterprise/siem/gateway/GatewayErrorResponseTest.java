@@ -37,7 +37,7 @@ class GatewayErrorResponseTest {
     @Test
     void unreachableServiceIsAProblemWithoutInternals() {
         String body = analyst().get().uri("/api/alerts").exchange()
-                .expectStatus().is5xxServerError()
+                .expectStatus().isEqualTo(503) // the service is down, not the gateway broken
                 .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
                 .expectBody(String.class).returnResult().getResponseBody();
         assertThat(body).doesNotContain("127.0.0.1").doesNotContain("Connection refused")

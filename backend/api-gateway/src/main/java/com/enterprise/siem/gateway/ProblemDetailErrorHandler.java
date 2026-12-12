@@ -19,12 +19,17 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.ConnectException;
 import java.net.URI;
+import java.net.UnknownHostException;
 
 /**
  * Gateway errors as RFC 9457 problem+json (F5), the same shape as the servlet services' errors.
  * Replaces Boot's default WebFlux error handler, which backs off when another
  * {@link ErrorWebExceptionHandler} bean exists.
+ *
+ * <p>A routed service that refuses connections or doesn't resolve gives 503 Service Unavailable, which
+ * tells a client (and the dashboard) to retry later; anything else unexpected is a 500.
  *
  * <p>Same detail policy as {@code ProblemDetailErrorController}: a 4xx keeps the reason the code gave
  * it; a 5xx (e.g. a downstream service refusing connections) says nothing about the cause, which is
@@ -53,13 +58,17 @@ class ProblemDetailErrorHandler implements ErrorWebExceptionHandler {
         if (status.is4xxClientError() && error instanceof ErrorResponse handled) {
             problem.setDetail(handled.getBody().getDetail());
         }
-        if (status.is5xxServerError()) {
-            log.warn("{} {} failed with {}", exchange.getRequest().getMethod(), exchange.getRequest().getPath(),
-                    status.value(), error);
-        }
         problem.setInstance(URI.create(exchange.getRequest().getPath().value()));
-        CorrelationId.valid(exchange.getRequest().getHeaders().getFirst(CorrelationId.HTTP_HEADER))
-                .ifPresent(id -> problem.setProperty(CorrelationId.PROPERTY, id));
+        String correlationId = CorrelationId.valid(exchange.getRequest().getHeaders().getFirst(CorrelationId.HTTP_HEADER))
+                .orElse(null);
+        if (correlationId != null) {
+            problem.setProperty(CorrelationId.PROPERTY, correlationId);
+        }
+        if (status.is5xxServerError()) {
+            // WebFlux has no per-request MDC, so the ID goes into the message itself.
+            log.warn("{} {} failed with {} (correlationId={})", exchange.getRequest().getMethod(),
+                    exchange.getRequest().getPath(), status.value(), correlationId, error);
+        }
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
         byte[] body = json.writeValueAsBytes(problem);
@@ -67,6 +76,11 @@ class ProblemDetailErrorHandler implements ErrorWebExceptionHandler {
     }
 
     private static HttpStatusCode status(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConnectException || cause instanceof UnknownHostException) {
+                return HttpStatus.SERVICE_UNAVAILABLE; // the routed service is down or not resolvable
+            }
+        }
         if (error instanceof ErrorResponse handled) {
             return handled.getStatusCode();
         }

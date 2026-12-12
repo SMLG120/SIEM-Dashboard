@@ -75,7 +75,9 @@ class ProblemDetailErrorControllerTest {
         HttpResponse<String> response = get("/thing");
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(contentType(response)).startsWith("application/problem+json");
-        assertThat(response.body()).contains("\"detail\":\"Thing not found\"");
+        assertThat(response.body()).contains("\"detail\":\"Thing not found\"")
+                // Rendered by Spring MVC's own handler, not the /error controller: still gets the ID.
+                .contains("\"correlationId\":\"corr-12345678\"");
     }
 
     @SpringBootConfiguration

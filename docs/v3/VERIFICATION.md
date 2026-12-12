@@ -26,3 +26,18 @@ Fix: `factory.setLeaveGroupOnClose(true)` in `CorrelationTopology`. Measured on 
 
 - A record that breaks a contract on a topic with several consumer groups lands in `<topic>.DLT` once per group (3 copies for `siem.alerts`). Re-publishing one copy to the source topic re-delivers it to every group.
 - The container health check turns healthy before the Streams stage is `RUNNING`: the `correlation` health indicator counts `REBALANCING` as up on purpose, so a normal rebalance doesn't get the instance restarted. Health details are not exposed, so watch the log line `Correlation stage X -> Y` (or `siem_kafka_consumer_lag{group="detection-correlation"}`) to see when correlation is processing again.
+
+# Phase 1 verification on the same stack
+
+**Date:** 2026-12-12 · **Code:** `feat/v3-phase1` · Same `siem-v3-verify` project and volumes as above, so the V4 migrations ran as an **upgrade** over Phase 2 data, not on an empty database. alert-service ran with `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` to check JSON logs; the others used the default text format.
+
+| Check | How | Result |
+|---|---|---|
+| Upgrade | Rebuild the 9 Spring images, `up -d` on the existing volumes | 15/15 healthy; `correlation_id` added to all three outbox tables |
+| F4 trace | 5 `LOGIN_FAILURE` through the gateway, all with `X-Correlation-Id: phase1-trace-180013` | ID echoed on every response. Found on all 5 `siem.events` records, the `siem.alerts`, `siem.audit` and `siem.incidents` records they caused, and in the event, alert and incident outbox rows. In the logs: detection's Streams "Rule SIEM-1008 fired" line, alert-service's "Stored alert" (as the `correlationId` field of the ECS JSON line) and incident-service's "Created incident". Gateway and ingestion log nothing per request at INFO, so they show no line |
+| F5 | Unknown incident, unknown alert, malformed JSON, unknown route, request to a stopped search-service | All `application/problem+json` with `correlationId`; incident's 404 keeps "Incident not found" (it was Boot's legacy shape before); stopped service → **503** with no cause in the body; the gateway's warning names the correlation ID |
+| F13 | `docker compose stop` each Spring service | All 9 exit 143 (SIGTERM, clean) in 0.3–2.5 s; before, api-gateway exited 137 (SIGKILL) on every stop |
+| F14 | — | Covered by tests and a search for callers; no live check needed |
+| F8 | — | Measured in the benchmark (see AUDIT.md F8), not on this stack |
+
+**Not covered:** load through the full stack, the Oracle A1 host, WebFlux MDC in the gateway (its own log lines show `[]`; the one error log names the ID explicitly).

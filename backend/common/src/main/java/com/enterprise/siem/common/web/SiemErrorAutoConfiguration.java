@@ -21,4 +21,9 @@ public class SiemErrorAutoConfiguration {
     ProblemDetailErrorController siemProblemDetailErrorController() {
         return new ProblemDetailErrorController();
     }
+
+    @Bean
+    ProblemDetailCorrelationAdvice siemProblemDetailCorrelationAdvice() {
+        return new ProblemDetailCorrelationAdvice();
+    }
 }
