@@ -74,6 +74,10 @@ public class CorrelationTopology {
     StreamsBuilderFactoryBeanConfigurer correlationStreamsConfigurer(KafkaStreams.StateListener correlationStateLogger) {
         return factory -> {
             factory.setStateListener(correlationStateLogger);
+            // Leave the consumer group on shutdown. Kafka Streams doesn't by default, so after a restart the
+            // broker waited for the old member's session timeout (45 s) before handing its partitions to the
+            // new one, and threshold/sequence detection stalled for that long (seen in the Compose verification).
+            factory.setLeaveGroupOnClose(true);
             // A bug in one record must not stop correlation for good: log it and start a fresh thread.
             factory.setStreamsUncaughtExceptionHandler(exception -> {
                 log.error("Correlation thread failed; replacing it", exception);
