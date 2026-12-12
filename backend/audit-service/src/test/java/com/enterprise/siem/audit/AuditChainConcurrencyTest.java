@@ -22,11 +22,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Two writers appending to the same chain at once (e.g. two replicas during a Kafka rebalance) must
- * still produce one linear chain. Runs with real, committed transactions; the chain ID is unique to
- * this run, and the append-only table cannot be cleaned up anyway, so rows are left in the
- * throwaway test database.
+ * still produce one linear chain. Runs with real, committed transactions. The append-only table cannot be
+ * cleaned up, so this class uses its own database: committed rows in the shared one broke other audit tests
+ * whenever this class happened to run first.
  */
-@JdbcTest
+@JdbcTest(properties = "spring.datasource.url=jdbc:tc:postgresql:16-alpine:///siem_chain_concurrency")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({AuditRepository.class, AuditChainVerifier.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -52,7 +52,7 @@ class AuditChainConcurrencyTest {
                 results.add(pool.submit(() -> {
                     start.await();
                     for (int i = 0; i < perWriter; i++) {
-                        repository.append(Instant.now(), "writer-" + writer, "ALERT_ASSIGNED", "ALERT", "A-" + i,
+                        repository.append(Instant.now(), "writer-" + writer, "ALERT_ASSIGNED", "ALERT", "concurrency-" + i,
                                 null, "siem.audit", partition, (long) writer * perWriter + i, null);
                     }
                     return null;
