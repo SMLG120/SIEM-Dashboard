@@ -9,7 +9,7 @@ All domain routes require a Keycloak-issued bearer token. The API Gateway perfor
 - `SECURITY_ANALYST`: event and alert investigation workflows, including event ingestion.
 - `VIEWER`: read-only (`GET`) access to events, alerts, incidents, rules, detection, search and threat intel. No writes, and no access to the audit log.
 
-Errors use RFC 9457 problem details (`{ "title", "status", "detail" }`). Every response carries `X-Correlation-Id`. Request bodies over 2 MB return `413`.
+Every error, from the gateway or any service, is RFC 9457 problem details (`application/problem+json`: `title`, `status`, `detail`, `instance`, plus `correlationId`). A `5xx` never includes the cause, which is logged with the same correlation ID instead. Every response carries `X-Correlation-Id`. Request bodies over 2 MB return `413`.
 
 ## Actuator
 

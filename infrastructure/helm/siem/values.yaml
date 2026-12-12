@@ -6,6 +6,10 @@ image:
 dependencies:
   enabled: true
 
+# Structured JSON logs (Spring Boot's ECS format) for a log collector; every MDC entry, including
+# correlationId, becomes a field. Empty string = plain text with the correlation ID in each line.
+logFormat: ecs
+
 services:
   api-gateway:
     port: 8080

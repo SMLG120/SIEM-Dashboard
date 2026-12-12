@@ -130,7 +130,7 @@ Each finding states:
   - One chain per Kafka partition (3 chains) keeps ordering simple.
 - **Honest limit:** this detects tampering but cannot prevent it. Someone with DB access could rewrite the whole chain. Making that impossible needs the latest hash anchored outside the database, such as a periodic export to write-once storage. That part is documented for later, not built.
 
-#### F4 · Correlation ID stops at the gateway (Size S, Now)
+#### F4 · Correlation ID stops at the gateway (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** the gateway creates and echoes `X-Correlation-Id` (`ApiGatewayApplication.java:24-39`). No service reads it into its logs or copies it into Kafka headers, and there is no JSON logging.
 - **Consequence:** you cannot follow one request from the HTTP call through Kafka to the alert, which makes incident forensics on your own platform hard.
 - **Fix:**
@@ -138,11 +138,13 @@ Each finding states:
   2. Copy it into Kafka record headers on send and restore it on receive.
   3. Turn on structured JSON logging, which Spring Boot 4 supports natively.
   - OpenTelemetry tracing is deferred to Phase 4 (see ADR-011).
+- **Outcome:** `common.correlation` carries one ID from the HTTP call to the alert. A servlet filter puts `X-Correlation-Id` in the MDC (fresh ID when absent or unsafe); a producer interceptor copies it into the `siem-correlation-id` header of every Kafka record; a record interceptor restores it for each consumed record; the Streams correlation stage restores it itself. All three outboxes store it with the row (new nullable `correlation_id` columns), because their relays send from another thread. Text logs show it on every line via a shared default `logging.pattern.correlation`; JSON logs are Boot's ECS format, on by default in Helm and one env var away in Compose (nothing in Compose collects logs, and operators read `docker logs`). Tests: unit tests for each piece; ingestion and alert integration tests prove the ID survives the outbox (alert's across a broker outage); detection's proves an alert from the Streams stage carries the ID of the events that caused it.
 
-#### F5 · Inconsistent error responses (Size S, Now)
+#### F5 · Inconsistent error responses (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** `problemdetails` (standard RFC 9457 error JSON) is enabled in only 3 of the 9 services (alert, auth, incident). There is no `@RestControllerAdvice` anywhere.
 - **Consequence:** clients see different error shapes from different services, and an unhandled exception could include internal details in the response.
 - **Fix:** one shared error handler in `common`, enabled in every service.
+- **Outcome:** the premise was partly out of date: all 8 servlet services already had `problemdetails` enabled, so handled errors were problem+json. The gap was everything that falls through to `/error` (unexpected exceptions, `@ResponseStatus` exceptions such as incident's `NotFoundException`, `sendError`) and the gateway's own errors (unknown route, unreachable service), which used Boot's legacy `timestamp/error/path` shape. A shared `ProblemDetailErrorController` in `common` replaces Boot's `BasicErrorController` in every servlet service, and a WebFlux `ProblemDetailErrorHandler` does the same in the gateway. Both add `correlationId` and never put a 5xx cause in the body (tests assert that a password-like exception message and "Connection refused" with an internal address do not leak). Spring Security's 401/403 responses remain empty-bodied with `WWW-Authenticate`, which is the standard shape for them.
 
 #### F6 · Accepted risks on a single host (Later)
 - Kafka is PLAINTEXT, OpenSearch runs without its security plugin, and Kafka has replication factor 1.

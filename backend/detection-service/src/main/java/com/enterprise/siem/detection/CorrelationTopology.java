@@ -1,5 +1,6 @@
 package com.enterprise.siem.detection;
 
+import com.enterprise.siem.common.correlation.CorrelationId;
 import com.enterprise.siem.common.model.SiemAlert;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.KafkaStreams;
@@ -17,6 +18,7 @@ import org.apache.kafka.streams.state.KeyValueStore;
 import org.apache.kafka.streams.state.Stores;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
@@ -150,6 +152,18 @@ public class CorrelationTopology {
 
         @Override
         public void process(Record<String, CorrelationHit> record) {
+            // Streams bypasses Spring's listener interceptor, so restore the correlation ID here for the
+            // log lines below. The alert forwarded from this record keeps its headers, including the ID.
+            CorrelationId.from(record.headers()).ifPresentOrElse(
+                    id -> MDC.put(CorrelationId.MDC_KEY, id), () -> MDC.remove(CorrelationId.MDC_KEY));
+            try {
+                correlate(record);
+            } finally {
+                MDC.remove(CorrelationId.MDC_KEY);
+            }
+        }
+
+        private void correlate(Record<String, CorrelationHit> record) {
             CorrelationHit hit = record.value();
             if (hit == null || hit.event() == null || hit.event().id() == null || hit.event().timestamp() == null) {
                 log.warn("Dropping malformed correlation hit with key {}", record.key());

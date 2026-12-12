@@ -1,6 +1,6 @@
 package com.enterprise.siem.gateway;
 
-import com.enterprise.siem.common.correlation.CorrelationHeaders;
+import com.enterprise.siem.common.correlation.CorrelationId;
 import com.enterprise.siem.common.security.KeycloakRealmRoleConverter;
 import com.enterprise.siem.common.security.SiemRoles;
 import org.springframework.beans.factory.annotation.Value;
@@ -118,7 +118,7 @@ class GatewaySecurityConfig {
         config.setAllowedOrigins(List.of(allowedOrigin));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
-        config.setExposedHeaders(List.of(CorrelationHeaders.CORRELATION_ID));
+        config.setExposedHeaders(List.of(CorrelationId.HTTP_HEADER));
         config.setAllowCredentials(false);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

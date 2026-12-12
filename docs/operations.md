@@ -39,6 +39,17 @@ APIs read straight from PostgreSQL, so lists survive restarts. Detection's corre
 - `http://localhost:18088` opens Keycloak; PostgreSQL, Redis, Kafka, and OpenSearch report healthy.
 - Injected rows survive restarts: `docker exec -it siem_dashboard-postgres-1 psql -U siem_app -d siem -c "SELECT COUNT(*) FROM siem_event"` matches the number of ingested events.
 
+## Following one request through the logs
+
+Every log line written while handling a request, or a Kafka record that request caused, carries its correlation ID: in brackets after the thread name in text logs, or as the `correlationId` field in JSON logs. The ID is the `X-Correlation-Id` response header, and the `correlationId` member of any error body.
+
+```bash
+id=<X-Correlation-Id from the response>
+docker compose logs --no-log-prefix api-gateway ingestion-service detection-service alert-service incident-service audit-service | grep "$id"
+```
+
+Logs are plain text by default (readable in `docker logs`). For a log collector, set `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` on the services to get one JSON object per line (Elastic Common Schema); the Helm chart does this by default (`logFormat: ecs`).
+
 ## Troubleshooting
 
 **Replaying a topic.** Consumers commit offsets, so a restarted service receives only new messages. Every consumer is idempotent, so replaying is safe. To reprocess, reset the consumer group's offsets while the services are stopped:

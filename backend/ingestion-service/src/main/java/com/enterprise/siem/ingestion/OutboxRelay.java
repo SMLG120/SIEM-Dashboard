@@ -1,9 +1,11 @@
 package com.enterprise.siem.ingestion;
 
+import com.enterprise.siem.common.correlation.CorrelationId;
 import com.enterprise.siem.common.model.SecurityEvent;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -82,7 +84,9 @@ public class OutboxRelay {
             for (OutboxRepository.OutboxMessage message : batch) {
                 try {
                     SecurityEvent event = objectMapper.readValue(message.payload(), SecurityEvent.class);
-                    kafkaTemplate.send(message.topic(), message.key(), event)
+                    ProducerRecord<String, SecurityEvent> record = new ProducerRecord<>(message.topic(), message.key(), event);
+                    CorrelationId.addTo(record.headers(), message.correlationId());
+                    kafkaTemplate.send(record)
                             .get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
                     outbox.markPublished(message.id(), Instant.now());
                     ok++;

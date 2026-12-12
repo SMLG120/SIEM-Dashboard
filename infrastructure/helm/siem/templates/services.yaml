@@ -44,6 +44,10 @@ spec:
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
+            {{- if and $.Values.logFormat (not (hasKey ($svc.env | default dict) "LOGGING_STRUCTURED_FORMAT_CONSOLE")) }}
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: {{ $.Values.logFormat | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness

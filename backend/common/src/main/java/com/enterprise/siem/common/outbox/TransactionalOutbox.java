@@ -1,5 +1,6 @@
 package com.enterprise.siem.common.outbox;
 
+import com.enterprise.siem.common.correlation.CorrelationId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
@@ -51,13 +52,14 @@ public class TransactionalOutbox {
             throw new IllegalStateException("Outbox writes must join the transaction of the change they describe");
         }
         UUID messageId = UUID.randomUUID();
-        jdbc.sql("INSERT INTO " + table + " (message_id, topic, message_key, payload, created_at)"
-                        + " VALUES (:messageId, :topic, :key, :payload, :createdAt)")
+        jdbc.sql("INSERT INTO " + table + " (message_id, topic, message_key, payload, created_at, correlation_id)"
+                        + " VALUES (:messageId, :topic, :key, :payload, :createdAt, :correlationId)")
                 .param("messageId", messageId)
                 .param("topic", topic)
                 .param("key", key)
                 .param("payload", json.writeValueAsString(payload))
                 .param("createdAt", Timestamp.from(clock.instant()))
+                .param("correlationId", CorrelationId.current().orElse(null))
                 .update();
         return messageId;
     }
