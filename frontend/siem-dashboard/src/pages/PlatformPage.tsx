@@ -2,14 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import type { AuthState } from "../auth";
 import { fetchServiceHealth, serviceEndpoints } from "../api";
 import { formatTime, hasAnyRole, MANAGER_ROLES } from "../components";
-import { useAuditLog, useDetectionSummary } from "../hooks";
+import { useAuditLog, useDetectionSummary, useVerifyAuditChain } from "../hooks";
 
 const topics = [
   { topic: "siem.events", producedBy: "ingestion (outbox relay)", consumedBy: "detection, search, threat-intel" },
   { topic: "siem.alerts", producedBy: "detection", consumedBy: "alert, incident, search" },
-  { topic: "siem.incidents", producedBy: "incident (one record per timeline entry)", consumedBy: "audit" },
+  { topic: "siem.incidents", producedBy: "incident (outbox relay, one record per timeline entry)", consumedBy: "audit" },
   { topic: "siem.rules", producedBy: "detection rule API (compacted, replayed on start)", consumedBy: "every detection instance, audit" },
-  { topic: "siem.audit", producedBy: "alert workflow history", consumedBy: "audit" },
+  { topic: "siem.audit", producedBy: "alert workflow history (outbox relay)", consumedBy: "audit" },
   { topic: "*.DLT", producedBy: "consumers, for poison records", consumedBy: "operators" }
 ];
 
@@ -29,6 +29,7 @@ export function PlatformPage({ auth }: { auth: AuthState }) {
   const manager = hasAnyRole(auth.roles, MANAGER_ROLES);
   const summary = useDetectionSummary();
   const audit = useAuditLog(manager);
+  const verify = useVerifyAuditChain();
   const health = useQuery({
     queryKey: ["service-status"],
     queryFn: () =>
@@ -89,7 +90,43 @@ export function PlatformPage({ auth }: { auth: AuthState }) {
         <article className="panel">
           <div className="panel-heading">
             <h2>Audit trail</h2>
-            <span>append-only · latest 50</span>
+            <span>append-only · hash-chained · latest 50</span>
+          </div>
+          <div className="audit-verify">
+            <button type="button" className="ghost-action" onClick={() => verify.mutate()} disabled={verify.isPending}>
+              {verify.isPending ? "Verifying…" : "Verify integrity"}
+            </button>
+            {verify.isError ? <span className="empty-state error">{verify.error.message}</span> : null}
+            {verify.data ? (
+              <div role="status">
+                <span className={`status-pill ${verify.data.valid ? "ready" : "offline"}`}>
+                  {verify.data.valid ? "Chains intact" : "Tampering detected"}
+                </span>{" "}
+                <span className="muted">
+                  {verify.data.chainedEntries} chained entries in {verify.data.chains.length} chains
+                  {verify.data.legacyEntries > 0 ? ` · ${verify.data.legacyEntries} older entries predate chaining` : ""}
+                  {" · "}checked {formatTime(verify.data.verifiedAt)}
+                </span>
+                {verify.data.chains
+                  .filter((c) => !c.valid)
+                  .map((c) => (
+                    <span className="muted-block" key={c.chainId}>
+                      <code>{c.chainId}</code> at entry {c.firstBrokenSeq ?? "?"}: {c.problem}
+                    </span>
+                  ))}
+                {verify.data.unchainedEntries > 0 ? (
+                  <span className="muted-block">
+                    {verify.data.unchainedEntries} entries were added outside the chain (ids{" "}
+                    {verify.data.unchainedEntryIds.join(", ")})
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            <span className="muted-block">
+              Tamper-evident, not tamper-proof: edits, deletions and inserted rows are detected, but someone with write
+              access to the database could rebuild a whole chain. Anchoring the chain heads outside the database is a
+              planned step.
+            </span>
           </div>
           {audit.isError ? <div className="empty-state error">{audit.error.message}</div> : null}
           {(audit.data ?? []).length === 0 && !audit.isLoading ? (

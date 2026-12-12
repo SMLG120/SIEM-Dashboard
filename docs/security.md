@@ -52,6 +52,7 @@ Every cell is asserted at the gateway by `AuthorizationMatrixTest` (68 cells plu
   - Alert workflow history and rule changes are recorded.
   - Incident timeline entries are recorded.
   - All of these reach the append-only `siem_audit_log`; the database rejects `UPDATE`/`DELETE` there and on `siem_alert_history`.
+  - The audit log is hash-chained (ADR-009). `GET /api/audit/verify` (or **Verify integrity** on the Platform page) reports any edited, deleted or inserted entry. It is tamper-evident, not tamper-proof: see the limits in `docs/architecture.md`.
 - **Supply chain (CI):**
   - Workflows: actions pinned to commit SHAs, read-only default permissions.
   - Secret and code scanning: gitleaks and CodeQL.

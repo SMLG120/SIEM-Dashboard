@@ -234,6 +234,29 @@ export type AuditEntry = {
   detail?: string;
 };
 
+/** Result of GET /api/audit/verify (ADR-009). */
+export type AuditChainReport = {
+  chainId: string;
+  entries: number;
+  headSeq: number;
+  headHash?: string;
+  valid: boolean;
+  firstBrokenSeq?: number;
+  firstBrokenEntryId?: number;
+  problem?: string;
+};
+
+export type AuditVerification = {
+  valid: boolean;
+  verifiedAt: string;
+  chainedEntries: number;
+  legacyEntries: number;
+  unchainedEntries: number;
+  unchainedEntryIds: number[];
+  chains: AuditChainReport[];
+  limits: string;
+};
+
 export type SearchHit = {
   index: string;
   id: string;

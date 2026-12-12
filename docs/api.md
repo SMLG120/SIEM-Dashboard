@@ -118,6 +118,7 @@ Roles: reads for all four roles; writes for `ADMIN`, `SOC_MANAGER`. No external 
 Roles: `ADMIN`, `SOC_MANAGER`.
 
 - `GET /api/audit/events?actor=&resourceType=RULE|ALERT|INCIDENT&resourceId=&from=&limit=100` — append-only audit trail (`limit` ≤ 500), newest first: rule changes, alert workflow history and incident timeline entries with the acting user.
+- `GET /api/audit/verify` — recomputes every hash chain (ADR-009). Always `200`; `valid` says whether the log is intact. Per chain: `entries`, `headSeq`, `headHash` (record it elsewhere to anchor the chain), and for a broken chain `firstBrokenSeq`, `firstBrokenEntryId`, `problem`. Also `legacyEntries` (written before chaining; not verifiable) and `unchainedEntries`/`unchainedEntryIds` (added outside the chain; always tampering). Reads the whole log: call it on demand, not on every page load.
 
 ## Authorization Rules
 

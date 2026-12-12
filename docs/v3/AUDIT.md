@@ -122,7 +122,7 @@ Each finding states:
 
 ### 4.2 Security
 
-#### F3 · Audit log is tamper-resistant, not tamper-evident (Size M, Now)
+#### F3 · Audit log is tamper-resistant, not tamper-evident (Size M, Now) · **Fixed (ADR-009); external anchoring still open**
 - **Exists:** triggers reject `UPDATE`/`DELETE` on `siem_audit_log`. The table owner can still disable them, as `docs/architecture.md` already admits.
 - **Fix:** add a **hash chain**:
   - Each row stores `prev_hash` and `hash = SHA-256(prev_hash ‖ canonical(row))`.
