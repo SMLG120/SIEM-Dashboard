@@ -1,6 +1,7 @@
 package com.enterprise.siem.alert;
 
 import com.enterprise.siem.common.model.AlertStatus;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
 
@@ -14,4 +15,11 @@ public record AlertHistoryEntry(
         String detail,
         Instant occurredAt
 ) {
+    /** Version of the {@code siem.audit} envelope (ADR-010); v1 is the original shape. */
+    public static final int SCHEMA_VERSION = 1;
+
+    @JsonProperty("schemaVersion")
+    public int schemaVersion() {
+        return SCHEMA_VERSION;
+    }
 }

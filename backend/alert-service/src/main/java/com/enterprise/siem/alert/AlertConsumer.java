@@ -1,6 +1,5 @@
 package com.enterprise.siem.alert;
 
-import com.enterprise.siem.common.kafka.NonRetryableRecordException;
 import com.enterprise.siem.common.model.SiemAlert;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,10 +22,8 @@ public class AlertConsumer {
 
     @KafkaListener(topics = "siem.alerts", groupId = "alert-service")
     public void onAlert(SiemAlert alert) {
-        if (alert == null || alert.id() == null || alert.ruleId() == null || alert.severity() == null
-                || alert.createdAt() == null) {
-            throw new NonRetryableRecordException("alert is missing id, ruleId, severity or createdAt");
-        }
+        // Required fields and schemaVersion are checked by ContractValidatingJsonDeserializer (ADR-010):
+        // a record that breaks the contract is dead-lettered before it reaches this method.
         if (alertService.record(alert)) {
             log.info("Stored alert {} from rule {}", alert.id(), alert.ruleId());
         } else {

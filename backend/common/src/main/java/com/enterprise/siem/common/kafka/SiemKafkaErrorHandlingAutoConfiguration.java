@@ -2,6 +2,9 @@ package com.enterprise.siem.common.kafka;
 
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.header.internals.RecordHeader;
+import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
@@ -22,6 +25,7 @@ import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
 import org.springframework.util.backoff.ExponentialBackOff;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -45,6 +49,7 @@ import java.util.Map;
 @ConditionalOnClass(KafkaTemplate.class)
 public class SiemKafkaErrorHandlingAutoConfiguration {
     public static final String DLT_SUFFIX = ".DLT";
+    public static final String DLT_REASON_HEADER = "siem-dlt-reason";
     private static final Logger log = LoggerFactory.getLogger(SiemKafkaErrorHandlingAutoConfiguration.class);
 
     @Bean
@@ -68,6 +73,15 @@ public class SiemKafkaErrorHandlingAutoConfiguration {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(templates,
                 // Partition -1 lets the producer choose, so DLT partition counts needn't match the source topic.
                 (record, ex) -> new TopicPartition(record.topic() + DLT_SUFFIX, -1));
+        // Spring's own kafka_dlt-exception-message holds the outermost message, which for a deserialization
+        // failure is only "failed to deserialize". The root cause (e.g. which contract field is missing) goes in
+        // siem-dlt-reason so an operator reading the DLT sees why without parsing a stack trace.
+        recoverer.setHeadersFunction((record, ex) -> {
+            Throwable cause = NestedExceptionUtils.getMostSpecificCause(ex);
+            String reason = cause.getClass().getSimpleName() + ": " + cause.getMessage();
+            return new RecordHeaders(new Header[]{new RecordHeader(DLT_REASON_HEADER,
+                    reason.substring(0, Math.min(reason.length(), 1_000)).getBytes(StandardCharsets.UTF_8))});
+        });
 
         ExponentialBackOff backOff = new ExponentialBackOff(initialInterval, 2.0);
         backOff.setMaxInterval(8_000);

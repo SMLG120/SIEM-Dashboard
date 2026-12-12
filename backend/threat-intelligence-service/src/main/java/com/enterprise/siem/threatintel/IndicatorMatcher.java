@@ -1,6 +1,5 @@
 package com.enterprise.siem.threatintel;
 
-import com.enterprise.siem.common.kafka.NonRetryableRecordException;
 import com.enterprise.siem.common.model.SecurityEvent;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -44,9 +43,8 @@ public class IndicatorMatcher {
     @KafkaListener(topics = "siem.events", groupId = "threat-intelligence-service")
     @Transactional
     public void onEvent(SecurityEvent event) {
-        if (event == null || event.id() == null || event.timestamp() == null) {
-            throw new NonRetryableRecordException("event is missing id or timestamp");
-        }
+        // Required fields and schemaVersion are checked by ContractValidatingJsonDeserializer (ADR-010):
+        // a record that breaks the contract is dead-lettered before it reaches this method.
         match(event);
     }
 

@@ -1,6 +1,7 @@
 package com.enterprise.siem.audit;
 
 import com.enterprise.siem.common.kafka.NonRetryableRecordException;
+import com.enterprise.siem.common.kafka.SchemaVersions;
 import com.enterprise.siem.common.outbox.TransactionalOutbox;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
@@ -13,6 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -45,6 +47,7 @@ public class AuditConsumer {
         if (node == null || !node.isObject()) {
             throw new NonRetryableRecordException("audit record is not a JSON object");
         }
+        checkSchemaVersion(record.topic(), node);
         switch (record.topic()) {
             case "siem.rules" -> repository.append(
                     instant(node.get("changedAt")), text(node, "actor", "unknown"),
@@ -64,6 +67,25 @@ public class AuditConsumer {
                     record.topic(), record.partition(), record.offset(), messageId(record));
             default -> throw new NonRetryableRecordException("unexpected topic " + record.topic());
         }
+    }
+
+    /**
+     * Newest envelope version this build understands, per topic (ADR-010). audit-service reads raw JSON
+     * from three producers, so it can't use their record classes; keep in step with
+     * {@code RuleChange}, {@code AlertHistoryEntry} and {@code IncidentEvent}.
+     */
+    static final Map<String, Integer> LATEST_SCHEMA_VERSIONS = Map.of("siem.rules", 1, "siem.audit", 1, "siem.incidents", 2);
+
+    private static void checkSchemaVersion(String topic, JsonNode node) {
+        Integer latest = LATEST_SCHEMA_VERSIONS.get(topic);
+        if (latest == null) {
+            return; // unexpected topic; rejected below
+        }
+        JsonNode version = node.get("schemaVersion");
+        int value = version == null || version.isNull() ? 1 : version.isIntegralNumber() ? version.asInt() : 0;
+        SchemaVersions.check(topic, "envelope", value, latest).ifPresent(problem -> {
+            throw new NonRetryableRecordException(problem);
+        });
     }
 
     /** The outbox message ID header (ADR-008), or null if absent or malformed. */

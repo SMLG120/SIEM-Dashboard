@@ -1,5 +1,6 @@
 package com.enterprise.siem.audit;
 
+import com.enterprise.siem.common.kafka.NonRetryableRecordException;
 import com.enterprise.siem.common.outbox.TransactionalOutbox;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,18 @@ class AuditConsumerTest {
         consumer.onRecord(record("siem.audit", 7, json));
         consumer.onRecord(record("siem.audit", 7, json));
         assertThat(repository.search(null, "ALERT", "A-2", null, 10)).hasSize(1);
+    }
+
+    @Test
+    void envelopeVersionsAreChecked() {
+        String json = "{\"alertId\":\"A-5\",\"action\":\"ASSIGNED\",\"actor\":\"m\",\"occurredAt\":\"2026-12-12T10:00:00Z\",\"schemaVersion\":%s}";
+        consumer.onRecord(record("siem.audit", 40, json.formatted("1")));
+        consumer.onRecord(record("siem.audit", 41, json.formatted("9"))); // newer producer: read what we know
+        assertThat(repository.search(null, "ALERT", "A-5", null, 10)).hasSize(2);
+        assertThatThrownBy(() -> consumer.onRecord(record("siem.audit", 42, json.formatted("0"))))
+                .isInstanceOf(NonRetryableRecordException.class);
+        assertThatThrownBy(() -> consumer.onRecord(record("siem.audit", 43, json.formatted("\"two\""))))
+                .isInstanceOf(NonRetryableRecordException.class);
     }
 
     @Test
