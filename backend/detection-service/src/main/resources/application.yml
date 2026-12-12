@@ -20,7 +20,7 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
-        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        spring.deserializer.value.delegate.class: com.enterprise.siem.common.kafka.ContractValidatingJsonDeserializer
         spring.json.trusted.packages: com.enterprise.siem.common.model,com.enterprise.siem.detection
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer

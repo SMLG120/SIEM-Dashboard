@@ -27,7 +27,8 @@ APIs read straight from PostgreSQL, so lists survive restarts. Detection's corre
 - PostgreSQL persistence: restart a service (e.g. `docker compose restart alert-service`). Alerts and incidents remain listed.
 - v2 scenario: `scripts/ingest-demo-events.sh sample-data/v2-attack-scenario.json`. `GET /api/alerts/search?ruleId=SIEM-1009` then returns an alert, and so does each of `SIEM-1008`…`SIEM-1018` except `SIEM-1013`, and `GET /api/threat-intel/sightings` lists matches.
 - Audit: as a manager, disable and re-enable a rule. `GET /api/audit/events?resourceType=RULE` shows both changes with your username, and `GET /api/audit/verify` returns `"valid": true`.
-- Dead letters: topics `siem.events.DLT` / `siem.alerts.DLT` stay empty during normal operation. A message there is a poison record worth inspecting.
+- Dead letters: `<topic>.DLT` topics stay empty during normal operation. A message there is a poison record worth inspecting: the `siem-dlt-reason` header says why (e.g. `SerializationException: Record on siem.alerts breaks the SiemAlert contract: ruleId is required`), and the value is the original payload, so it can be fixed and re-published to the source topic.
+- Schema versions: `siem_kafka_newer_schema_records_total` above zero means a producer was deployed ahead of a consumer. Records are still processed using the fields the consumer knows; upgrade the consumer.
 - Alert workflow endpoints return `200`: `/api/alerts/{id}/acknowledge|investigate|resolve|reopen|assign|notes`, `/api/alerts/{id}/workflow`.
 - Incident endpoints return `200`: `GET /api/incidents`, `GET /api/incidents/{id}`, `PATCH`, `POST /{id}/notes`, `POST /{id}/alerts`.
 - `http://localhost:18090` (Kafka UI, `docker compose --profile tools up -d kafka-ui`) shows topics `siem.events`, `siem.alerts`, `siem.incidents`, `siem.rules`, `siem.audit` and the `*.DLT` topics.

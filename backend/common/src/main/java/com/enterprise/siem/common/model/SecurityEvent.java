@@ -1,10 +1,12 @@
 package com.enterprise.siem.common.model;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -30,7 +32,7 @@ public record SecurityEvent(
         @JsonProperty("message") String message,
         @JsonProperty("schemaVersion") Integer schemaVersion,
         @JsonProperty("attributes") Map<String, String> attributes
-) {
+) implements MessageContract {
     /**
      * v1: the original fields. v2: adds {@code attributes}, a bounded map of source-specific
      * observables (for example {@code bytesOut}, {@code commandLine}, {@code fileHash}, {@code group}).
@@ -48,6 +50,19 @@ public record SecurityEvent(
                          String userName, String message, Integer schemaVersion) {
         this(id, timestamp, eventType, severity, category, sourceIp, sourceHost, destinationIp, destinationPort,
                 userName, message, schemaVersion, Map.of());
+    }
+
+    @Override
+    @JsonIgnore
+    public int latestSchemaVersion() {
+        return CURRENT_SCHEMA_VERSION;
+    }
+
+    /** What detection, search and threat-intel rely on: identity, time, type and severity. */
+    @Override
+    @JsonIgnore
+    public List<String> contractViolations() {
+        return MessageContract.missing("id", id, "timestamp", timestamp, "eventType", eventType, "severity", severity);
     }
 
     public String attribute(String name) {

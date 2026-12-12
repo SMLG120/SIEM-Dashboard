@@ -1,6 +1,7 @@
 package com.enterprise.siem.common.model;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -28,13 +29,26 @@ public record SiemAlert(
         @JsonProperty("mitre") List<MitreTechnique> mitre,
         @JsonProperty("evidence") AlertEvidence evidence,
         @JsonProperty("schemaVersion") Integer schemaVersion
-) {
+) implements MessageContract {
     public static final int CURRENT_SCHEMA_VERSION = 2;
 
     @JsonCreator
     public SiemAlert {
         mitre = mitre == null ? List.of() : List.copyOf(mitre);
         schemaVersion = schemaVersion == null ? 1 : schemaVersion;
+    }
+
+    @Override
+    @JsonIgnore
+    public int latestSchemaVersion() {
+        return CURRENT_SCHEMA_VERSION;
+    }
+
+    /** What alert, incident and search rely on: identity, time, the rule that fired, and severity. */
+    @Override
+    @JsonIgnore
+    public List<String> contractViolations() {
+        return MessageContract.missing("id", id, "createdAt", createdAt, "ruleId", ruleId, "severity", severity);
     }
 
     /** v1 shape, kept so existing callers compile unchanged. */

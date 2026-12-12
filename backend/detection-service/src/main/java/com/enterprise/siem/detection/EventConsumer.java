@@ -1,6 +1,5 @@
 package com.enterprise.siem.detection;
 
-import com.enterprise.siem.common.kafka.NonRetryableRecordException;
 import com.enterprise.siem.common.model.SecurityEvent;
 import com.enterprise.siem.common.model.SiemAlert;
 import org.slf4j.Logger;
@@ -67,9 +66,8 @@ public class EventConsumer {
 
     @KafkaListener(topics = EVENTS_TOPIC, groupId = "detection-service")
     public void onEvent(SecurityEvent event) {
-        if (event == null || event.id() == null || event.eventType() == null || event.severity() == null) {
-            throw new NonRetryableRecordException("event is missing id, eventType or severity");
-        }
+        // Required fields and schemaVersion are checked by ContractValidatingJsonDeserializer (ADR-010):
+        // a record that breaks the contract is dead-lettered before it reaches this method.
         metrics.incrementEvaluated();
         List<CompletableFuture<SendResult<String, Object>>> sends = new ArrayList<>();
         List<SiemAlert> alerts = new ArrayList<>();

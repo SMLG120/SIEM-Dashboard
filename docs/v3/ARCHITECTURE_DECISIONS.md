@@ -177,7 +177,7 @@ Move the outbox table and relay into `common` and reuse it in alert-service and 
 - **Proof:** `AuditChainTest` covers an untouched log, an edited entry (reported at that entry), a deleted middle entry, deleted newest entries (caught by the head), a row inserted without a chain, and a redelivery that must not extend the chain. Each tamper case disables the trigger first, as a table owner could. `AuditChainConcurrencyTest` covers 4 concurrent writers × 25 entries on one chain.
 - **Not built:** anchoring the heads outside the database, and a scheduled verification with a metric/alert. Verification cost grows linearly with the log size.
 
-## ADR-010 · JSON events with a version field; no schema registry yet (Proposed)
+## ADR-010 · JSON events with a version field; no schema registry yet (Accepted, implemented)
 
 **Context:** events are JSON today and validated by Java records plus Bean Validation.
 
@@ -190,6 +190,16 @@ Move the outbox table and relay into `common` and reuse it in alert-service and 
 - Every producer and consumer is in this one repository and built together, so compatibility is already checked at compile time.
 
 **Revisit when:** a producer outside this repository appears, such as a separate log shipper.
+
+**Implementation:**
+- **What already existed:** `SecurityEvent`, `SiemAlert` and `CorrelationHit` carried `schemaVersion`. Three listeners had their own required-field checks, each with different rules (detection didn't require a timestamp; threat-intel didn't require a type or severity). incident-service, search-service and the rule replay had none, and nothing checked the version.
+- **What was proven missing:** `AlertContractIntegrationTest` (incident-service) sends an alert with no rule followed by a valid one on the same partition. Before this change, the bad alert reached PostgreSQL, failed a NOT NULL constraint, and was retried through the full ~15 s backoff before being dead-lettered, holding up the valid alert behind it. After it, the alert is dead-lettered on arrival, never opens an incident, and the valid alert is correlated.
+- **Contract:** `MessageContract` in `common` (`schemaVersion()`, `latestSchemaVersion()`, `contractViolations()`), implemented by `SecurityEvent` (id, timestamp, eventType, severity), `SiemAlert` (id, createdAt, ruleId, severity) and `RuleChange` (ruleId, action, severity for `SET_SEVERITY`; new `schemaVersion` = 1). The three per-listener checks were removed in favour of this one.
+- **Enforcement:** `ContractValidatingJsonDeserializer` replaces `JacksonJsonDeserializer` as the `ErrorHandlingDeserializer` delegate in all five typed consumers. A violation throws in deserialization, so the record goes to the DLT immediately with its original bytes.
+- **Version policy (`SchemaVersions`):** missing → 1; below 1 → rejected; newer than known → accepted and counted (`siem_kafka_newer_schema_records_total`), logged once per topic/type/version. Rejecting newer versions was considered and not chosen: it would contradict the additive-fields rule already documented on `SecurityEvent`, and it would turn every producer-first rolling deploy into a DLT flood.
+- **Envelopes:** `AlertHistoryEntry` (`siem.audit`, v1) and `IncidentEvent` (`siem.incidents`, v2) now write `schemaVersion`. audit-service checks it on the raw JSON with the same policy.
+- **DLT reason:** the shared error handler adds a `siem-dlt-reason` header with the root cause, because Spring's own `kafka_dlt-exception-message` only says "failed to deserialize" for these records.
+- **Not changed:** the internal Kafka Streams topic `siem.detection.hits` (written and read by detection itself) keeps its `LogAndContinueExceptionHandler`.
 
 ## ADR-011 · Correlation IDs now, OpenTelemetry later (Proposed)
 
