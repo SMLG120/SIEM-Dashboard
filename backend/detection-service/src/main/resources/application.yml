@@ -50,3 +50,9 @@ management:
     health:
       probes:
         enabled: true
+
+siem:
+  kafka:
+    lag:
+      # The Kafka Streams stage commits under its application ID, not as a @KafkaListener group.
+      extra-groups: ${spring.kafka.streams.application-id}

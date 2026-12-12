@@ -100,6 +100,7 @@ See [detection-rules.md](detection-rules.md). In summary:
 - **OpenSearch:** explicit mappings (`dynamic: false`, text + keyword). Queries use `simple_query_string`, so user input cannot run scripts or regex. `SIEM_SEARCH_STORAGE=memory` swaps in a bounded in-memory index.
 - **Redis:** gateway rate-limit buckets.
 - **Prometheus/Grafana:** every service exposes `/actuator/prometheus`. Detection adds per-rule alert counters and a latency timer (`siem_detection_latency`). Threat intel adds `siem_threat_intel_sightings_total`.
+- **Consumer lag:** every service with Kafka consumers publishes `siem_kafka_consumer_lag{group,topic,partition}` (latest offset − committed offset, the number `kafka-consumer-groups --describe` shows), measured every 30 s through its own admin connection, so no exporter container is needed. It counts committed progress, so a stuck or retrying listener shows rising lag. Detection also reports its Kafka Streams group (`detection-correlation`). `siem_kafka_consumer_lag_last_success_timestamp_seconds` shows whether the numbers are fresh. With several replicas each reports the same group, so use `max by (group, topic, partition)`. A partition appears once its group has committed there; when a service is down its series disappear and `up == 0` is the signal.
 
 ## Known limits
 
