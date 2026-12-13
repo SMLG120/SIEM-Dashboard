@@ -205,7 +205,7 @@ Each finding states:
 - **Fix:** monthly declarative partitions on `timestamp`, plus a retention job that detaches and drops old partitions.
 - **Why later:** partitioning has real migration cost. The data volume will be measured first (ADR-012).
 
-#### F12 · Redis is used only for rate limiting (Size M, Phase 3)
+#### F12 · Redis is used only for rate limiting (Size M, Phase 3) · **Fixed (Phase 3, ADR-016)**
 - **Fix:** add a cache-aside layer for dashboard aggregates (`AlertRepository` summary queries), threat-intel lookups and incident summaries. It needs:
   - TTL plus random jitter.
   - Single-flight locking to prevent stampedes.
@@ -214,6 +214,10 @@ Each finding states:
 - Authorization is never cached: the JWT is checked on every request.
 - Redis is never the source of truth.
 - **Benefit:** this needs to be measured. The dashboard refreshes every 10 s per open tab (`hooks.ts:37`), so the aggregate queries run repeatedly.
+- **Outcome:**
+  - Measuring first narrowed the target. Only the alert summary needed a cache: its whole-table aggregates were 96% of database time under dashboard load. Incident lists, events and the detection summary stayed in single-digit milliseconds, and threat-intel lookups are not on the dashboard's path.
+  - Per ADR-016 (approved), the cache is in-process with TTL + jitter, single-flight, eviction after commit, a fallback to the previous value, and hit/miss metrics. That means no new runtime dependency. The interface lets Redis replace it when alert-service runs several instances.
+  - Measured: summary p95 829 → 4.6 ms at 20 refreshes/s, and alert-service no longer saturates at 40/s.
 
 ### 4.4 Reliability and architecture
 

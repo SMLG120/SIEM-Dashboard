@@ -100,3 +100,20 @@ Same machine, same seeded volume, same method as the baseline. `scripts/load-tes
 - search-service is ~10× slower than any other consumer, and slower than the ingestion relay can now publish (16,000+/s after F8). OpenSearch indexing is the pipeline's bottleneck: F10.
 - Run 1 ran on an almost empty index and is the outlier. Runs 2 and 3 agree within 10%.
 - OpenSearch used 848 MiB of its 1 GiB container afterwards, with 200,021 documents in `siem-events`.
+
+## F12 · in-process alert-summary cache (ADR-016) · 2026-12-12
+
+Same machine, volume and method. The summary is cached for 5 s ± 1 s with single-flight, evicted after any commit that adds an alert or changes a status. Runs taken on a warm JVM (the first run after a rebuild had JIT-cold tails on every service). Latency p50 / p95 / p99 in ms:
+
+| Rate | `alerts_summary` before → after | `alerts` before → after | Dropped before → after |
+|---|---|---|---|
+| 20/s | 191 / 829 / 1,299 → **1.7 / 4.6 / 34** | 43 / 444 / 1,039 → 7.6 / 15.8 / 32 | 0 → 0 |
+| 40/s | 9,451 / 16,599 / 20,034 → **1.1 / 12.3 / 624** | 9,669 / 16,715 / 20,914 → 5.2 / 29.4 / 833 | 598 → 35 |
+| 80/s | not attempted (saturated at 40/s) | 4.5 / 31.6 / 1,275 (first run after rebuild) | 36 |
+
+At 80/s the summary measured 0.9 / 8.5 / 547 ms, in the first run after the rebuild.
+
+- **Database time:** across the 20/40/80 runs (~3 minutes, ~8,200 summary requests) the summary was computed **35 times**, once per TTL. Cache counters: 7,728 hits, 423 stale (served the previous value while another request recomputed), 35 misses, 0 fallbacks. The four aggregates went from 96% of database time to ~19%. The largest share is now the plain list queries (alerts, events, incidents), at ~2 ms each.
+- **Capacity:** alert-service no longer saturates at 40 refreshes/s (≈ 400 tabs). It sustained 80/s (≈ 800 tabs, ~400 requests/s across the five services) with p95 under 35 ms on every endpoint.
+- **Tails:** the p99 spikes at 40/s appear on every service equally, including uncached ones that did not change. They come from the shared machine (k6 plus 15 containers on one Docker Desktop), not from alert-service.
+- **Freshness:** the summary can lag a write by at most the time until the next request after its commit. A value computed while a write commits is not kept as fresh.

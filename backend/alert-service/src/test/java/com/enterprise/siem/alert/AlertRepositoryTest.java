@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // A small count cap so the capped-total path is testable without 10,000 rows.
 @JdbcTest(properties = "siem.alerts.count-cap=5")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({AlertRepository.class, AlertService.class})
+@Import({AlertRepository.class, AlertService.class, SummaryCacheConfig.class})
 // AlertService writes history through the outbox (ADR-008)
 @ImportAutoConfiguration({JacksonAutoConfiguration.class, SiemOutboxAutoConfiguration.class})
 class AlertRepositoryTest {

@@ -24,8 +24,8 @@ An ADR records **one decision**: its context, the options considered and the tra
 | 013 | No multi-tenancy in V3 | **Proposed** |
 | 014 | Keep auth-service for now | **Proposed** |
 | 015 | CI-built multi-arch images tagged by commit SHA | **Proposed** |
-| 016 | Cache the alert summary in-process before reaching for Redis | **Proposed** |
-| 017 | Bulk indexing and monthly OpenSearch indices with a retention policy | **Proposed** |
+| 016 | Cache the alert summary in-process before reaching for Redis | Accepted (implemented) |
+| 017 | Bulk indexing and monthly OpenSearch indices with a retention policy | Accepted (90-day retention) |
 
 ---
 
@@ -243,7 +243,9 @@ At 69 lines it adds little. Merging it into the gateway would remove one JVM (ab
 - `deploy.sh` pulls the exact tags.
 - `latest` is never deployed.
 
-## ADR-016 · Cache the alert summary in-process before reaching for Redis (Proposed)
+## ADR-016 · Cache the alert summary in-process before reaching for Redis (Accepted, implemented)
+
+**Decision (2026-12-12):** option A, approved.
 
 **Context (measured, docs/v3/PERFORMANCE.md):**
 - With 200,000 alerts, 96% of database time under dashboard load is the four whole-table aggregates behind `GET /api/alerts/summary`.
@@ -264,7 +266,15 @@ At 69 lines it adds little. Merging it into the gateway would remove one JVM (ab
 - Staleness is at most ~6 s, which is shorter than the dashboard's own 10 s refresh.
 - **Success check:** rerun the 20/s and 40/s dashboard scenarios; the summary's share of DB time should collapse and 40/s should no longer saturate.
 
-## ADR-017 · Bulk indexing and monthly OpenSearch indices with retention (Proposed)
+**Implemented:** `SummaryCache` / `InProcessSummaryCache` in alert-service.
+- Settings: `siem.alerts.summary-cache.ttl` (default 5s; 0 turns it off) and `siem.alerts.summary-cache.jitter` (1s).
+- `AlertService` evicts after the commit of a new alert or a status change.
+- Metrics: `siem_cache_requests_total{cache="alert_summary",result=hit|miss|stale|fallback}` and `siem_cache_compute_seconds`.
+- **Measured:** summary p95 829 → 4.6 ms at 20 refreshes/s and 16.6 s → 12.3 ms at 40/s; 35 computations instead of ~8,200 (docs/v3/PERFORMANCE.md).
+
+## ADR-017 · Bulk indexing and monthly OpenSearch indices with retention (Accepted)
+
+**Decision (2026-12-12):** approved as proposed, with **90 days** of searchable retention.
 
 **Context (measured):**
 - search-service indexes 440–485 events/s with one `PUT /_doc` per event, about 10× slower than any other consumer. It is now the pipeline's bottleneck.
@@ -278,7 +288,7 @@ At 69 lines it adds little. Merging it into the gateway would remove one JVM (ab
    - `refresh_interval: 5s`, so documents become searchable up to 5 s later (the dashboard refreshes every 10 s).
    - Searches read `siem-events-*`, so the existing single index stays readable until it ages out.
 3. **Retention with ISM.** A policy deletes indices older than the retention period. Deleting a whole month's index is cheap; deleting documents one by one is not.
-   - **Needs your decision:** how long to keep searchable events and alerts. PostgreSQL keeps its own copy and is unaffected; this only bounds the search index.
+   - **Retention: 90 days** (decided 2026-12-12). PostgreSQL keeps its own copy and is unaffected; this only bounds the search index.
 4. **Deep pages** use `search_after` (the keyset idea of F9, for OpenSearch).
 
 **Costs:**

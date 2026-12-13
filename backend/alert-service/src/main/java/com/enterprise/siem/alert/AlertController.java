@@ -30,10 +30,12 @@ public class AlertController {
 
     private final AlertRepository repository;
     private final AlertService alertService;
+    private final SummaryCache summaryCache;
 
-    public AlertController(AlertRepository repository, AlertService alertService) {
+    public AlertController(AlertRepository repository, AlertService alertService, SummaryCache summaryCache) {
         this.repository = repository;
         this.alertService = alertService;
+        this.summaryCache = summaryCache;
     }
 
     /** v1-compatible list: newest first, optionally filtered by status. */
@@ -85,7 +87,7 @@ public class AlertController {
 
     @GetMapping("/summary")
     public AlertRepository.Summary summary() {
-        return repository.summary();
+        return summaryCache.get(repository::summary); // ADR-016: at most once per ~5 s, however many tabs
     }
 
     @GetMapping("/{id}")
