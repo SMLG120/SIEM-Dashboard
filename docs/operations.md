@@ -77,7 +77,20 @@ SIEM_COMPOSE="..." infrastructure/backup/restore-test.sh            # newest bac
 3. Start the stack. Flyway sees the restored history and applies only newer migrations.
 4. Check `GET /api/audit/verify`: the chain should be valid.
 
-**Not set up yet:** a schedule and an off-machine copy. Both are deployment decisions.
+**Schedule (servers deployed with `deploy.sh`):**
+- **Timers:** systemd user timers of the `siem` user run `backup.sh` daily at 03:30 UTC into `/var/backups/siem` (14 days kept). They run the restore drill every Sunday at 04:30 UTC.
+- **Installation:** `deploy.sh` installs and enables them on every deploy.
+- **New servers:** the bootstrap scripts prepare them (lingering, so timers run without a login, and the backup directory).
+- **Servers bootstrapped before Phase 4 (the current Oracle host)** need this once:
+  `ssh ubuntu@<ip> 'sudo loginctl enable-linger siem && sudo install -d -o siem -g siem -m 700 /var/backups/siem'`. The next deploy then enables the timers. Until then, `deploy.sh` prints this command as a warning.
+- **Check on the host:**
+  - `systemctl --user list-timers 'siem-*'`
+  - `journalctl --user -u siem-backup -u siem-restore-drill -n 50` (as `siem`)
+  - `ls /var/backups/siem`
+
+**Gaps:**
+- **No off-machine copy.** It was decided against for now, so losing the VM's disk loses the backups too.
+- **A failing backup raises no alert.** The result is only in the journal. Exposing "last successful backup" to Prometheus (e.g. a node_exporter textfile) would close this.
 
 ## Performance tooling
 

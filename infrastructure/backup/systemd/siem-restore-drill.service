@@ -1,0 +1,11 @@
+# Weekly restore drill: restores the newest backup into a throwaway container and checks it
+# (infrastructure/backup/restore-test.sh). Never touches the running database.
+[Unit]
+Description=SIEM backup restore drill
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/siem
+EnvironmentFile=/opt/siem/.backup.env
+ExecStart=/opt/siem/infrastructure/backup/restore-test.sh
+Nice=10

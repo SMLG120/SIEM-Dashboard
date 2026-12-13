@@ -1,0 +1,13 @@
+# Daily PostgreSQL backup (docs/operations.md "Backups"). Installed by deploy.sh as a systemd *user*
+# unit of the deploy user; needs `loginctl enable-linger siem` (bootstrap) to run while nobody is logged in.
+[Unit]
+Description=SIEM PostgreSQL backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/siem
+# Written by deploy.sh: SIEM_COMPOSE (the compose files of this host) and SIEM_BACKUP_DIR.
+EnvironmentFile=/opt/siem/.backup.env
+ExecStart=/opt/siem/infrastructure/backup/backup.sh
+Nice=10
+IOSchedulingClass=idle

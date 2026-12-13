@@ -12,6 +12,7 @@
 # Usage: SIEM_COMPOSE="docker compose ..." infrastructure/backup/restore-test.sh [backup-dir] [--no-compare]
 set -euo pipefail
 read -r -a COMPOSE <<< "${SIEM_COMPOSE:-docker compose}"
+if command -v sha256sum >/dev/null; then SHA256=(sha256sum); else SHA256=(shasum -a 256); fi
 ROOT="${SIEM_BACKUP_DIR:-./backups}"
 COMPARE=1; DIR=""
 for arg in "$@"; do
@@ -27,7 +28,7 @@ fi
 DIR="$(cd "$DIR" && pwd)"
 echo "restore test: $DIR"
 # Not "cmd && echo": set -e ignores a failure on the left of &&, so a corrupt backup would carry on.
-if ! (cd "$DIR" && shasum -a 256 -c --quiet SHA256SUMS); then
+if ! (cd "$DIR" && "${SHA256[@]}" -c --quiet SHA256SUMS); then
   echo "  FAIL checksums: the backup is damaged or incomplete"; echo "RESTORE TEST FAILED"; exit 1
 fi
 echo "  ok   checksums"

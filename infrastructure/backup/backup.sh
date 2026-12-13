@@ -16,6 +16,7 @@
 set -euo pipefail
 umask 077
 read -r -a COMPOSE <<< "${SIEM_COMPOSE:-docker compose}"
+if command -v sha256sum >/dev/null; then SHA256=(sha256sum); else SHA256=(shasum -a 256); fi
 ROOT="${SIEM_BACKUP_DIR:-./backups}"
 KEEP_DAYS="${SIEM_BACKUP_KEEP_DAYS:-14}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -41,7 +42,7 @@ done
   echo "server_version=$(pg 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SHOW server_version"')"
   echo "databases=$(echo $DBS)"
 } > "$TMP/MANIFEST"
-(cd "$TMP" && shasum -a 256 globals.sql ./*.dump MANIFEST > SHA256SUMS)
+(cd "$TMP" && "${SHA256[@]}" globals.sql ./*.dump MANIFEST > SHA256SUMS)
 mv "$TMP" "$DEST"
 trap - ERR
 

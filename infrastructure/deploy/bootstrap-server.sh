@@ -23,6 +23,10 @@ id siem >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups dock
 install -d -m 700 -o siem -g siem /home/siem/.ssh
 install -m 600 -o siem -g siem /root/.ssh/authorized_keys /home/siem/.ssh/authorized_keys
 install -d -o siem -g siem /opt/siem
+# Backups (docs/operations.md "Backups"): a private directory outside /opt/siem, and lingering so the deploy
+# user's systemd timers run without a login session.
+install -d -o siem -g siem -m 700 /var/backups/siem
+loginctl enable-linger siem
 
 # SSH: keys only, no root password login
 sed -i -E 's/^#?PasswordAuthentication .*/PasswordAuthentication no/; s/^#?PermitRootLogin .*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
