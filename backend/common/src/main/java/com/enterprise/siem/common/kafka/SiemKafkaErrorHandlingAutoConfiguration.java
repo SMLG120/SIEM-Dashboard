@@ -9,6 +9,9 @@ import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -58,7 +61,9 @@ public class SiemKafkaErrorHandlingAutoConfiguration {
     DefaultErrorHandler siemKafkaErrorHandler(
             ProducerFactory<Object, Object> producerFactory,
             @Value("${siem.kafka.retry.initial-interval-ms:1000}") long initialInterval,
-            @Value("${siem.kafka.retry.max-elapsed-ms:15000}") long maxElapsed) {
+            @Value("${siem.kafka.retry.max-elapsed-ms:15000}") long maxElapsed,
+            ObjectProvider<MeterRegistry> meters) {
+        MeterRegistry registry = meters.getIfAvailable();
 
         // One template per value shape, independent of the service's own producer settings (a consumer-only
         // service has a String-serializing producer, which cannot write the objects it consumed):
@@ -92,6 +97,12 @@ public class SiemKafkaErrorHandlingAutoConfiguration {
             log.error("Sending record {}-{}@{} to {}{} after failure: {}: {}", record.topic(), record.partition(),
                     record.offset(), record.topic(), DLT_SUFFIX, cause.getClass().getSimpleName(), cause.getMessage());
             recoverer.accept(record, ex);
+            // A dead-lettered record is data the service did not process: worth an alert (Phase 4).
+            if (registry != null) {
+                Counter.builder("siem_kafka_dead_lettered_total").tag("topic", record.topic())
+                        .description("Records sent to <topic>.DLT after failing processing")
+                        .register(registry).increment();
+            }
         }, backOff);
         handler.addNotRetryableExceptions(IllegalArgumentException.class, NonRetryableRecordException.class);
         handler.setCommitRecovered(true);

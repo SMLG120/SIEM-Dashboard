@@ -50,6 +50,9 @@ class DeadLetterIntegrationTest {
     @ServiceConnection
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.7.0");
 
+    @org.springframework.beans.factory.annotation.Autowired
+    io.micrometer.core.instrument.MeterRegistry meters;
+
     static final Set<String> INDEXED = ConcurrentHashMap.newKeySet();
 
     @TestConfiguration
@@ -95,6 +98,8 @@ class DeadLetterIntegrationTest {
         }
 
         assertThat(dlt).hasSize(1);
+        assertThat(meters.get("siem_kafka_dead_lettered_total").tag("topic", "siem.events").counter().count())
+                .as("dead-lettering is counted, so it can be alerted on").isEqualTo(1.0);
         assertThat(dlt.getFirst().key()).isEqualTo(poison);
         assertThat(dlt.getFirst().value()).contains("\"id\":\"" + poison + "\"").contains("\"eventType\":\"MALWARE_DETECTED\"");
         assertThat(new String(dlt.getFirst().headers().lastHeader("kafka_dlt-exception-message").value()))

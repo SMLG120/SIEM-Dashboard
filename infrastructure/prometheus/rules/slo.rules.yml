@@ -1,0 +1,59 @@
+# Service level objectives (docs/v3/SLO.md). Recording rules turn raw counters into "share of good
+# events" per window; the alerts in alerts.rules.yml compare these against the error budget.
+#
+#   SLO                    good event                                         target (30 days)
+#   api-availability       gateway request that is not a 5xx                  99.5%
+#   api-latency            gateway request answered within 500 ms             95%
+#   detection-freshness    alert published within 30 s of its event           99%
+#
+# Gateway health checks and metric scrapes (/actuator/**) are not user traffic and are excluded.
+groups:
+  - name: siem-slo
+    interval: 30s
+    rules:
+      # --- api-availability: error ratio = 5xx / all -------------------------------------------------
+      - record: siem:api_requests:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*"}[5m]))
+      - record: siem:api_error_ratio:rate5m
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*",status=~"5.."}[5m]))
+          / sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*"}[5m]))
+      - record: siem:api_error_ratio:rate30m
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*",status=~"5.."}[30m]))
+          / sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*"}[30m]))
+      - record: siem:api_error_ratio:rate1h
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*",status=~"5.."}[1h]))
+          / sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*"}[1h]))
+      - record: siem:api_error_ratio:rate6h
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*",status=~"5.."}[6h]))
+          / sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*"}[6h]))
+
+      # --- api-latency: slow ratio = 1 - (requests under 500 ms / all) ---------------------------------
+      - record: siem:api_slow_ratio:rate5m
+        expr: |
+          1 - sum(rate(http_server_requests_seconds_bucket{application="api-gateway",uri!~"/actuator.*",le="0.5"}[5m]))
+            / sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*"}[5m]))
+      - record: siem:api_slow_ratio:rate1h
+        expr: |
+          1 - sum(rate(http_server_requests_seconds_bucket{application="api-gateway",uri!~"/actuator.*",le="0.5"}[1h]))
+            / sum(rate(http_server_requests_seconds_count{application="api-gateway",uri!~"/actuator.*"}[1h]))
+      - record: siem:api_latency_p95_seconds:5m
+        expr: max by (application) (http_server_requests_seconds{application="api-gateway",quantile="0.95"}) or
+          histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application="api-gateway",uri!~"/actuator.*"}[5m])))
+
+      # --- detection-freshness: late ratio = 1 - (alerts within 30 s / all alerts) ---------------------
+      - record: siem:detection_late_ratio:rate1h
+        expr: |
+          1 - sum(rate(siem_detection_freshness_seconds_bucket{le="30.0"}[1h]))
+            / sum(rate(siem_detection_freshness_seconds_count[1h]))
+      - record: siem:detection_late_ratio:rate6h
+        expr: |
+          1 - sum(rate(siem_detection_freshness_seconds_bucket{le="30.0"}[6h]))
+            / sum(rate(siem_detection_freshness_seconds_count[6h]))
+
+      # --- pipeline ------------------------------------------------------------------------------------
+      - record: siem:consumer_lag:sum_by_group
+        expr: sum by (group) (siem_kafka_consumer_lag)
