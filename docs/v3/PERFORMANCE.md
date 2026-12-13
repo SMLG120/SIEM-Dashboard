@@ -85,3 +85,18 @@ Same machine, same seeded volume, same method as the baseline. `scripts/load-tes
 - F9 does not fix the dashboard and was not expected to: the bottleneck is the summary aggregates (F12).
 - The legacy `/api/alerts` list no longer runs `COUNT(*)` at all (it discarded it), so its p50 fell from 43 to 17 ms at 20/s. Its tail is still set by queueing behind the summary.
 - **Run-to-run variance on this shared machine is large.** The summary's p95 at 20/s went from 829 to 1,659 ms with unchanged summary code. Single runs are only good for differences of several times, which is what the paging results show.
+
+## Pipeline throughput baseline (before F10) · 2026-12-12
+
+`SIEM_COMPOSE="docker compose -p <project>" infrastructure/load/drain.sh 50000` produces 50,000 events straight onto `siem.events` and times each consumer group's drain (lag back to 0, sampled every ~2–4 s). Events are `DNS_QUERY`/`INFO` from private addresses, so no rule or indicator fires: this measures reading, evaluating and writing, not alerting. Same machine as above.
+
+| Consumer group | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| `search-service-events` (one OpenSearch `PUT /_doc` per event) | ~220 events/s (sampled roughly) | 485 events/s (103.1 s) | 440 events/s (113.6 s) |
+| `detection-service` (stage 1) | drained before the first sample | ≥ 5,814 events/s (≤ 8.6 s) | ≥ 7,246 events/s (≤ 6.9 s) |
+| `threat-intelligence-service` | — | 2,283 events/s (21.9 s) | 1,684 events/s (29.7 s) |
+
+**Reading:**
+- search-service is ~10× slower than any other consumer, and slower than the ingestion relay can now publish (16,000+/s after F8). OpenSearch indexing is the pipeline's bottleneck: F10.
+- Run 1 ran on an almost empty index and is the outlier. Runs 2 and 3 agree within 10%.
+- OpenSearch used 848 MiB of its 1 GiB container afterwards, with 200,021 documents in `siem-events`.
