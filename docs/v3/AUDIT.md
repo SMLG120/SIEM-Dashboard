@@ -130,7 +130,7 @@ Each finding states:
   - One chain per Kafka partition (3 chains) keeps ordering simple.
 - **Honest limit:** this detects tampering but cannot prevent it. Someone with DB access could rewrite the whole chain. Making that impossible needs the latest hash anchored outside the database, such as a periodic export to write-once storage. That part is documented for later, not built.
 
-#### F4 · Correlation ID stops at the gateway (Size S, Now)
+#### F4 · Correlation ID stops at the gateway (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** the gateway creates and echoes `X-Correlation-Id` (`ApiGatewayApplication.java:24-39`). No service reads it into its logs or copies it into Kafka headers, and there is no JSON logging.
 - **Consequence:** you cannot follow one request from the HTTP call through Kafka to the alert, which makes incident forensics on your own platform hard.
 - **Fix:**
@@ -138,11 +138,13 @@ Each finding states:
   2. Copy it into Kafka record headers on send and restore it on receive.
   3. Turn on structured JSON logging, which Spring Boot 4 supports natively.
   - OpenTelemetry tracing is deferred to Phase 4 (see ADR-011).
+- **Outcome:** `common.correlation` carries one ID from the HTTP call to the alert. A servlet filter puts `X-Correlation-Id` in the MDC (fresh ID when absent or unsafe); a producer interceptor copies it into the `siem-correlation-id` header of every Kafka record; a record interceptor restores it for each consumed record; the Streams correlation stage restores it itself. All three outboxes store it with the row (new nullable `correlation_id` columns), because their relays send from another thread. Text logs show it on every line via a shared default `logging.pattern.correlation`; JSON logs are Boot's ECS format, on by default in Helm and one env var away in Compose (nothing in Compose collects logs, and operators read `docker logs`). Tests: unit tests for each piece; ingestion and alert integration tests prove the ID survives the outbox (alert's across a broker outage); detection's proves an alert from the Streams stage carries the ID of the events that caused it.
 
-#### F5 · Inconsistent error responses (Size S, Now)
+#### F5 · Inconsistent error responses (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** `problemdetails` (standard RFC 9457 error JSON) is enabled in only 3 of the 9 services (alert, auth, incident). There is no `@RestControllerAdvice` anywhere.
 - **Consequence:** clients see different error shapes from different services, and an unhandled exception could include internal details in the response.
 - **Fix:** one shared error handler in `common`, enabled in every service.
+- **Outcome:** the premise was partly out of date: all 8 servlet services already had `problemdetails` enabled, so handled errors were problem+json. The gap was everything that falls through to `/error` (unexpected exceptions, `@ResponseStatus` exceptions such as incident's `NotFoundException`, `sendError`) and the gateway's own errors (unknown route, unreachable service), which used Boot's legacy `timestamp/error/path` shape. A shared `ProblemDetailErrorController` in `common` replaces Boot's `BasicErrorController` in every servlet service, and a WebFlux `ProblemDetailErrorHandler` does the same in the gateway. Both add `correlationId` (a `ResponseBodyAdvice` adds it to the problem bodies Spring MVC renders itself), the gateway answers 503 rather than 500 when a routed service refuses connections, and neither puts a 5xx cause in the body (tests assert that a password-like exception message and "Connection refused" with an internal address do not leak). Spring Security's 401/403 responses remain empty-bodied with `WWW-Authenticate`, which is the standard shape for them.
 
 #### F6 · Accepted risks on a single host (Later)
 - Kafka is PLAINTEXT, OpenSearch runs without its security plugin, and Kafka has replication factor 1.
@@ -157,7 +159,7 @@ Each finding states:
 
 ### 4.3 Performance bottlenecks
 
-#### F8 · Outbox relay and alert publishing wait on every single message (Size S, Now)
+#### F8 · Outbox relay and alert publishing wait on every single message (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:**
   - `OutboxRelay.java:85` calls `kafkaTemplate.send(...).get(...)` inside the loop, once per message.
   - `EventConsumer.java:75` does the same for each alert.
@@ -166,6 +168,15 @@ Each finding states:
   - Send the whole batch first, then wait on all the futures together. Kafka batches the sends internally.
   - Enable the idempotent producer, so retries cannot create duplicates.
   - Expect a large improvement, but the number will be **measured before and after**, not promised.
+- **Outcome:** detection's half was already fixed by ADR-007 (`EventConsumer` sends all of an event's output, then waits once). Ingestion's relay now sends a whole locked batch, waits for the acknowledgements in order, marks the acknowledged prefix in one `UPDATE`, and stops at the first failure so order is kept. `acks=all` + `enable.idempotence` were already explicit in ingestion and are now explicit in detection (they are also Kafka's defaults since 3.0).
+- **Measured** with `OutboxRelayBenchmarkTest` (opt-in: `-Dsiem.benchmark=true`): drain 5,000 queued events into a single-node Kafka 3.7 broker (Testcontainers) on the development Mac (Docker Desktop, 10 CPUs), batch size 200, 3 runs after a 500-event warm-up:
+
+  | | run 1 | run 2 | run 3 |
+  |---|---|---|---|
+  | Before (wait per message) | 135 events/s (37.1 s) | 137 events/s (36.6 s) | 143 events/s (34.9 s) |
+  | After (wait per batch) | 16,004 events/s (0.31 s) | 20,143 events/s (0.25 s) | 21,643 events/s (0.23 s) |
+
+  About 7 ms per message before: one broker round-trip plus the producer's `linger.ms` (5 ms by default in Kafka clients 4.x), paid one message at a time. These are local-broker numbers; on a real network the old design loses more, because it pays the extra latency per message instead of per batch. Not measured: the Oracle A1 host, a multi-broker cluster.
 
 #### F9 · Alert list uses OFFSET pagination and COUNT(*) (Size S, Now)
 - **Exists:** `AlertRepository.java:197-202` runs `COUNT(*)` and then `LIMIT … OFFSET …`. Events already use keyset (cursor) pagination (`EventRepository.java:101`), and audit and incidents use plain `LIMIT`.
@@ -200,15 +211,17 @@ Each finding states:
 
 ### 4.4 Reliability and architecture
 
-#### F13 · Graceful shutdown is configured only in ingestion (Size S, Now)
+#### F13 · Graceful shutdown is configured only in ingestion (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** `server.shutdown: graceful` is set only in `ingestion-service/application.yml`.
 - **Consequence:** during a deploy, other services can cut off in-flight HTTP requests and stop consumers in the middle of a batch. Redelivery is safe because writes are idempotent, but it is untidy and it lengthens rebalances.
 - **Fix:** put the setting in shared config in `common`.
+- **Outcome:** the premise was out of date. Spring Boot 4.1 already defaults to `server.shutdown=graceful` with a 30 s phase timeout, so every service drains on SIGTERM. The real gap was the container runtime: no `stop_grace_period` was set, so the engine default applied. On the Docker Desktop used for verification that default is 1 s, and api-gateway was SIGKILLed (exit 137) on every stop; with `docker stop -t 30` it exits cleanly (143) in 2.4 s. Fixed with `stop_grace_period: 40s` on every Spring service in Compose and `terminationGracePeriodSeconds: 40` in Helm (the Kubernetes default, 30 s, equals Boot's phase timeout and leaves no margin). Measured afterwards: gateway exit 143 in 2.6 s.
 
-#### F14 · "Recent alerts" lives in detection-service memory (Size S, Now)
+#### F14 · "Recent alerts" lives in detection-service memory (Size S, Now) · **Fixed (Phase 1)**
 - **Exists:** `RecentAlertStore` is an in-JVM list read by `DetectionSummaryController`.
 - **Consequence:** with 2 instances, each returns a different list, and a restart empties it.
 - **Fix:** serve recent alerts from alert-service, whose PostgreSQL data is authoritative, and remove the store.
+- **Outcome:** removed `RecentAlertStore`, the `recentAlerts` field of `GET /api/detection/summary` and `GET /api/detection/alerts/{id}`. Nothing used them: the dashboard, the e2e tests and the scripts already read alerts from alert-service, which serves the same data from PostgreSQL (`GET /api/alerts/{id}`, `GET /api/alerts/search?sort=created`). The summary keeps its per-instance counters, documented as such.
 
 #### F15 · Layering is "package by feature" with no internal boundaries (Size M, incremental)
 - **Exists:** each service is one flat package in which controller, service, repository and records sit side by side. This is fine at about 1,000 lines per service.

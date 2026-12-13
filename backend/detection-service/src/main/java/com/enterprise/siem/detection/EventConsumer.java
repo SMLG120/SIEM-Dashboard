@@ -44,7 +44,6 @@ public class EventConsumer {
     private final DetectionRuleRepository ruleRepository;
     private final DetectionEngine engine;
     private final DetectionMetrics metrics;
-    private final RecentAlertStore recentAlerts;
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final Duration sendTimeout;
 
@@ -52,14 +51,12 @@ public class EventConsumer {
             DetectionRuleRepository ruleRepository,
             DetectionEngine engine,
             DetectionMetrics metrics,
-            RecentAlertStore recentAlerts,
             KafkaTemplate<String, Object> kafkaTemplate,
             @Value("${siem.detection.send-timeout:10s}") Duration sendTimeout
     ) {
         this.ruleRepository = ruleRepository;
         this.engine = engine;
         this.metrics = metrics;
-        this.recentAlerts = recentAlerts;
         this.kafkaTemplate = kafkaTemplate;
         this.sendTimeout = sendTimeout;
     }
@@ -84,9 +81,8 @@ public class EventConsumer {
             }
         }
         awaitAll(sends, event);
-        // Only after the broker has the alerts: these feed the dashboard and metrics.
+        // Only after the broker has the alerts, so a failed publish (redelivered later) isn't counted twice.
         for (SiemAlert alert : alerts) {
-            recentAlerts.add(alert);
             metrics.alertGenerated(alert, event);
         }
     }

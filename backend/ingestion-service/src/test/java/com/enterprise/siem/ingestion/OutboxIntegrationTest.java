@@ -4,6 +4,7 @@ import com.enterprise.siem.common.model.EventSeverity;
 import com.enterprise.siem.common.model.SecurityEvent;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import com.enterprise.siem.common.correlation.CorrelationId;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.AfterEach;
@@ -76,6 +77,20 @@ class OutboxIntegrationTest {
         assertThat(records.getFirst().value()).contains("\"eventType\":\"LOGIN_FAILURE\"").contains("\"schemaVersion\":2");
 
         awaitOutboxDrained(event.id());
+    }
+
+    @Test
+    void requestCorrelationIdTravelsThroughTheOutboxToKafka() {
+        // The relay publishes later from its own thread, so the ID must be stored with the row (F4).
+        org.slf4j.MDC.put(CorrelationId.MDC_KEY, "trace-outbox-0001");
+        SecurityEvent event;
+        try {
+            event = service.ingest(request("LOGIN_FAILURE", "corr-1"), "client-a");
+        } finally {
+            org.slf4j.MDC.remove(CorrelationId.MDC_KEY);
+        }
+        ConsumerRecord<String, String> record = pollFor(event.id(), Duration.ofSeconds(30)).getFirst();
+        assertThat(CorrelationId.from(record.headers())).contains("trace-outbox-0001");
     }
 
     @Test

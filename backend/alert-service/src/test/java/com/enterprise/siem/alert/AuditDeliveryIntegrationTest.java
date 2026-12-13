@@ -1,5 +1,6 @@
 package com.enterprise.siem.alert;
 
+import com.enterprise.siem.common.correlation.CorrelationId;
 import com.enterprise.siem.common.model.AlertStatus;
 import com.enterprise.siem.common.model.EventSeverity;
 import com.enterprise.siem.common.model.SiemAlert;
@@ -70,7 +71,13 @@ class AuditDeliveryIntegrationTest {
         alerts.record(new SiemAlert(alertId, Instant.now(), "SIEM-1008", "Brute force", "test", EventSeverity.HIGH,
                 "LOGIN_FAILURE", "EVT-" + alertId, "203.0.113.80", "victim", AlertStatus.OPEN));
 
-        alerts.transition(alertId, AlertStatus.ACKNOWLEDGED, "sam.analyst", "triaging");
+        // As inside an HTTP request: the ID must survive the outage and the relay's later send (F4).
+        org.slf4j.MDC.put(CorrelationId.MDC_KEY, "trace-audit-0001");
+        try {
+            alerts.transition(alertId, AlertStatus.ACKNOWLEDGED, "sam.analyst", "triaging");
+        } finally {
+            org.slf4j.MDC.remove(CorrelationId.MDC_KEY);
+        }
         Thread.sleep(6_000); // longer than max.block.ms: an in-memory send has given up by now
 
         try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()))) {
@@ -80,7 +87,8 @@ class AuditDeliveryIntegrationTest {
         assertThat(auditRecordsFor(alertId, Duration.ofSeconds(60)))
                 .as("siem.audit records for %s", alertId)
                 .anySatisfy(json -> assertThat(json).contains("\"action\":\"ACKNOWLEDGED\"")
-                        .contains("\"actor\":\"sam.analyst\""));
+                        .contains("\"actor\":\"sam.analyst\"")
+                        .endsWith(" correlationId=trace-audit-0001"));
     }
 
     /** Polls siem.audit until a record for the alert with the ACKNOWLEDGED action arrives, or the timeout. */
@@ -97,7 +105,7 @@ class AuditDeliveryIntegrationTest {
             while (Instant.now().isBefore(deadline)) {
                 for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
                     if (alertId.equals(record.key())) {
-                        found.add(record.value());
+                        found.add(record.value() + " correlationId=" + CorrelationId.from(record.headers()).orElse("none"));
                     }
                 }
                 if (found.stream().anyMatch(json -> json.contains("\"action\":\"ACKNOWLEDGED\""))) {

@@ -1,5 +1,6 @@
 package com.enterprise.siem.detection;
 
+import com.enterprise.siem.common.correlation.CorrelationId;
 import com.enterprise.siem.common.model.EventSeverity;
 import com.enterprise.siem.common.model.SecurityEvent;
 import org.apache.kafka.clients.admin.Admin;
@@ -92,7 +93,9 @@ class DistributedDetectionIntegrationTest {
         String ip = "203.0.113.70";
         sendLoginFailures(ip, keysSpreadOverPartitions(5));
 
-        assertThat(awaitAlerts(ip)).as("alerts for %s from %s", RULE, ip).hasSize(1);
+        assertThat(awaitAlerts(ip)).as("alerts for %s from %s", RULE, ip).hasSize(1)
+                // F4: the ID crossed stage 1, siem.detection.hits and the Streams stage to the alert.
+                .allSatisfy(alert -> assertThat(alert).endsWith(" correlationId=trace-" + ip));
     }
 
     @Test
@@ -166,7 +169,9 @@ class DistributedDetectionIntegrationTest {
                 SecurityEvent event = new SecurityEvent(eventIds.get(i), now.plusMillis(i), "LOGIN_FAILURE",
                         EventSeverity.MEDIUM, "AUTHENTICATION", ip, "vpn-gw", null, null, "victim",
                         "synthetic test event", SecurityEvent.CURRENT_SCHEMA_VERSION, Map.of());
-                producer.send(new ProducerRecord<>(EventConsumer.EVENTS_TOPIC, event.id(), event)).get();
+                ProducerRecord<String, SecurityEvent> record = new ProducerRecord<>(EventConsumer.EVENTS_TOPIC, event.id(), event);
+                record.headers().add(CorrelationId.KAFKA_HEADER, ("trace-" + ip).getBytes(StandardCharsets.UTF_8));
+                producer.send(record).get();
             }
         }
     }
@@ -187,7 +192,7 @@ class DistributedDetectionIntegrationTest {
                 for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
                     if (record.value().contains("\"ruleId\":\"" + RULE + "\"")
                             && record.value().contains("\"sourceIp\":\"" + ip + "\"")) {
-                        alerts.add(record.key());
+                        alerts.add(record.key() + " correlationId=" + CorrelationId.from(record.headers()).orElse("none"));
                         if (quietUntil == null) {
                             quietUntil = Instant.now().plusSeconds(8);
                         }

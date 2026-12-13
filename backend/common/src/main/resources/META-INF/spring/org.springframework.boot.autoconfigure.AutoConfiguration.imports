@@ -2,3 +2,5 @@ com.enterprise.siem.common.kafka.SiemKafkaErrorHandlingAutoConfiguration
 com.enterprise.siem.common.web.SiemWebAutoConfiguration
 com.enterprise.siem.common.outbox.SiemOutboxAutoConfiguration
 com.enterprise.siem.common.kafka.SiemConsumerLagAutoConfiguration
+com.enterprise.siem.common.web.SiemErrorAutoConfiguration
+com.enterprise.siem.common.correlation.SiemCorrelationAutoConfiguration

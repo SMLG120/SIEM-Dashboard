@@ -20,6 +20,8 @@ spec:
         {{- include "siem.labels" $ | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      # Longer than Spring Boot's 30 s graceful-shutdown phase (the Kubernetes default is exactly 30 s).
+      terminationGracePeriodSeconds: 40
       securityContext:
         {{- include "siem.podSecurityContext" 10001 | nindent 8 }}
       volumes:
@@ -41,6 +43,10 @@ spec:
             {{- range $key, $value := $svc.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
+            {{- end }}
+            {{- if and $.Values.logFormat (not (hasKey ($svc.env | default dict) "LOGGING_STRUCTURED_FORMAT_CONSOLE")) }}
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: {{ $.Values.logFormat | quote }}
             {{- end }}
           livenessProbe:
             httpGet:

@@ -3,6 +3,7 @@ package com.enterprise.siem.common.outbox;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import com.enterprise.siem.common.correlation.CorrelationId;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.slf4j.Logger;
@@ -134,11 +135,12 @@ public class ServiceOutboxRelay implements SmartLifecycle {
     /** @return number of rows published. */
     int relayBatch() {
         Integer count = transactions.execute(status -> {
-            List<Row> batch = jdbc.sql("SELECT id, message_id, topic, message_key, payload FROM " + table
+            List<Row> batch = jdbc.sql("SELECT id, message_id, topic, message_key, payload, correlation_id FROM " + table
                             + " WHERE published_at IS NULL ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED")
                     .param("limit", batchSize)
                     .query((rs, n) -> new Row(rs.getLong("id"), rs.getObject("message_id", UUID.class),
-                            rs.getString("topic"), rs.getString("message_key"), rs.getString("payload")))
+                            rs.getString("topic"), rs.getString("message_key"), rs.getString("payload"),
+                            rs.getString("correlation_id")))
                     .list();
             if (batch.isEmpty()) {
                 return 0;
@@ -148,6 +150,7 @@ public class ServiceOutboxRelay implements SmartLifecycle {
                 ProducerRecord<String, String> record = new ProducerRecord<>(row.topic(), row.key(), row.payload());
                 record.headers().add(new RecordHeader(TransactionalOutbox.MESSAGE_ID_HEADER,
                         row.messageId().toString().getBytes(StandardCharsets.UTF_8)));
+                CorrelationId.addTo(record.headers(), row.correlationId());
                 sends.add(kafka.send(record));
             }
             long deadline = System.nanoTime() + sendTimeout.toNanos();
@@ -201,6 +204,6 @@ public class ServiceOutboxRelay implements SmartLifecycle {
         }
     }
 
-    private record Row(long id, UUID messageId, String topic, String key, String payload) {
+    private record Row(long id, UUID messageId, String topic, String key, String payload, String correlationId) {
     }
 }

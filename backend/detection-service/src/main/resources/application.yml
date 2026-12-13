@@ -25,6 +25,11 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      # Kafka's defaults since 3.0, stated so a later override can't silently drop them (F8): wait for all
+      # in-sync replicas, and let the broker drop the duplicates a producer retry would otherwise create.
+      acks: all
+      properties:
+        enable.idempotence: true
     admin:
       auto-create: true
     # Stage 2 of detection (ADR-007). The application id is also the consumer group and the prefix of

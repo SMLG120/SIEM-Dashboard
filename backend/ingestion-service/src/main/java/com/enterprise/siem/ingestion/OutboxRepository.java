@@ -1,5 +1,6 @@
 package com.enterprise.siem.ingestion;
 
+import com.enterprise.siem.common.correlation.CorrelationId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -18,14 +19,15 @@ public class OutboxRepository {
 
     public void append(String eventId, String topic, String key, String payload, Instant createdAt) {
         jdbc.sql("""
-                        INSERT INTO siem_event_outbox (event_id, topic, message_key, payload, created_at)
-                        VALUES (:eventId, :topic, :key, :payload, :createdAt)
+                        INSERT INTO siem_event_outbox (event_id, topic, message_key, payload, created_at, correlation_id)
+                        VALUES (:eventId, :topic, :key, :payload, :createdAt, :correlationId)
                         """)
                 .param("eventId", eventId)
                 .param("topic", topic)
                 .param("key", key)
                 .param("payload", payload)
                 .param("createdAt", Timestamp.from(createdAt))
+                .param("correlationId", CorrelationId.current().orElse(null))
                 .update();
     }
 
@@ -35,7 +37,7 @@ public class OutboxRepository {
      */
     public List<OutboxMessage> lockPending(int limit) {
         return jdbc.sql("""
-                        SELECT id, event_id, topic, message_key, payload, attempts
+                        SELECT id, event_id, topic, message_key, payload, attempts, correlation_id
                         FROM siem_event_outbox
                         WHERE published_at IS NULL
                         ORDER BY id
@@ -49,14 +51,19 @@ public class OutboxRepository {
                         rs.getString("topic"),
                         rs.getString("message_key"),
                         rs.getString("payload"),
-                        rs.getInt("attempts")))
+                        rs.getInt("attempts"),
+                        rs.getString("correlation_id")))
                 .list();
     }
 
-    public void markPublished(long id, Instant at) {
-        jdbc.sql("UPDATE siem_event_outbox SET published_at = :at, last_error = NULL WHERE id = :id")
+    /** Marks a batch in one statement (the relay's acknowledged prefix). */
+    public void markPublished(List<Long> ids, Instant at) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        jdbc.sql("UPDATE siem_event_outbox SET published_at = :at, last_error = NULL WHERE id IN (:ids)")
                 .param("at", Timestamp.from(at))
-                .param("id", id)
+                .param("ids", ids)
                 .update();
     }
 
@@ -86,6 +93,7 @@ public class OutboxRepository {
         return oldest == null ? Duration.ZERO : Duration.between(oldest.toInstant(), now);
     }
 
-    public record OutboxMessage(long id, String eventId, String topic, String key, String payload, int attempts) {
+    public record OutboxMessage(long id, String eventId, String topic, String key, String payload, int attempts,
+                                String correlationId) {
     }
 }

@@ -9,7 +9,7 @@ All domain routes require a Keycloak-issued bearer token. The API Gateway perfor
 - `SECURITY_ANALYST`: event and alert investigation workflows, including event ingestion.
 - `VIEWER`: read-only (`GET`) access to events, alerts, incidents, rules, detection, search and threat intel. No writes, and no access to the audit log.
 
-Errors use RFC 9457 problem details (`{ "title", "status", "detail" }`). Every response carries `X-Correlation-Id`. Request bodies over 2 MB return `413`.
+Every error, from the gateway or any service, is RFC 9457 problem details (`application/problem+json`: `title`, `status`, `detail`, `instance`, plus `correlationId`). A `5xx` never includes the cause, which is logged with the same correlation ID instead. Every response carries `X-Correlation-Id`. Request bodies over 2 MB return `413`.
 
 ## Actuator
 
@@ -57,8 +57,7 @@ Each rule includes `version`, `type` (`SINGLE`/`THRESHOLD`/`SEQUENCE`), `conditi
 
 Roles: `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`, `VIEWER`.
 
-- `GET /api/detection/summary` — counters since start (`eventsEvaluated`, `alertsGenerated`, `rulesEnabled`, `rulesTotal`, `alertsByRule`, `detectionLatencyMeanMs`, `detectionLatencyP95Ms`) plus recent alerts. Latency runs from event timestamp to alert publication. The mean covers everything since start; the p95 covers a sliding window of about 2 minutes and is `0` when no alert fired in it.
-- `GET /api/detection/alerts/{id}` — a recent detection-generated alert.
+- `GET /api/detection/summary` — counters since start (`eventsEvaluated`, `alertsGenerated`, `rulesEnabled`, `rulesTotal`, `alertsByRule`, `detectionLatencyMeanMs`, `detectionLatencyP95Ms`). For the alerts themselves use the alert endpoints below, e.g. `GET /api/alerts/search?sort=created&size=10` for the newest. Latency runs from event timestamp to alert publication. The mean covers everything since start; the p95 covers a sliding window of about 2 minutes and is `0` when no alert fired in it.
 
 ## Alerts
 

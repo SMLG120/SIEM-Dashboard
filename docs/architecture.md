@@ -88,7 +88,7 @@ See [detection-rules.md](detection-rules.md). In summary:
   - Defaults: 20 req/s, burst 40.
   - Configured by `SIEM_RATE_LIMIT_REPLENISH` / `SIEM_RATE_LIMIT_BURST`.
 - **Request bodies:** above 2 MB they are rejected with `413` (`SIEM_MAX_REQUEST_SIZE`). Each service enforces the same limit again with a servlet filter.
-- **Correlation IDs:** `X-Correlation-Id` is accepted if it matches `[A-Za-z0-9._-]{8,64}`; otherwise the gateway generates one. It is echoed on every response, including errors.
+- **Correlation IDs:** `X-Correlation-Id` is accepted if it matches `[A-Za-z0-9._-]{8,64}`; otherwise the gateway generates one. It is echoed on every response, including errors. Services put it in the logging context (MDC), so it appears on every log line written for the request, and copy it into the `siem-correlation-id` header of every Kafka record they send; consumers restore it, so one ID follows a request from the HTTP call through Kafka to the alert, incident and audit entry (F4). Outbox rows store it, because the relay sends later from another thread.
 - **Actuator:** only `health`, `info` and `prometheus` are exposed. Everything else under `/actuator` is denied.
 
 ## Data stores
