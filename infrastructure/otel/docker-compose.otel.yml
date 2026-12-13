@@ -1,0 +1,88 @@
+# ADR-011 step 2 PROTOTYPE: OpenTelemetry tracing, for measuring its cost. Not used by deploy.sh.
+#   infrastructure/otel/fetch-agent.sh
+#   docker compose -f docker-compose.yml -f infrastructure/otel/docker-compose.otel.yml up -d
+# Every Spring service runs the OTel Java agent (same JVM flags and memory limits as without it),
+# exporting traces only (metrics stay with Prometheus, logs with the correlation ID) to a collector,
+# which forwards them to Jaeger (UI on localhost:${SIEM_JAEGER_PORT:-16686}). Sampling is 100%, the
+# worst case. Results: docs/v3/ARCHITECTURE_DECISIONS.md ADR-011.
+x-otel-env: &otel-env
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k -javaagent:/otel/opentelemetry-javaagent.jar"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+  OTEL_TRACES_SAMPLER: parentbased_always_on
+x-otel-volume: &otel-volume ./infrastructure/otel/agent:/otel:ro
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector:0.140.0
+    mem_limit: 128m
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      - ./infrastructure/otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+    depends_on: [jaeger]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    mem_limit: 256m
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      SPAN_STORAGE_TYPE: memory
+      MEMORY_MAX_TRACES: "20000"
+    ports:
+      - "127.0.0.1:${SIEM_JAEGER_PORT:-16686}:16686"
+  api-gateway:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: api-gateway
+    volumes:
+      - *otel-volume
+  auth-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: auth-service
+    volumes:
+      - *otel-volume
+  ingestion-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: ingestion-service
+    volumes:
+      - *otel-volume
+  detection-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: detection-service
+    volumes:
+      - *otel-volume
+  alert-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: alert-service
+    volumes:
+      - *otel-volume
+  incident-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: incident-service
+    volumes:
+      - *otel-volume
+  threat-intelligence-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: threat-intelligence-service
+    volumes:
+      - *otel-volume
+  audit-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: audit-service
+    volumes:
+      - *otel-volume
+  search-service:
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: search-service
+    volumes:
+      - *otel-volume

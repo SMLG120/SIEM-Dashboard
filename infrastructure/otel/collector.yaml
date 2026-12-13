@@ -1,0 +1,16 @@
+# OpenTelemetry Collector for the ADR-011 step 2 prototype: receives spans from the Java agents,
+# bounds its own memory, batches, and forwards to Jaeger.
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318 }
+processors:
+  memory_limiter: { check_interval: 1s, limit_mib: 100, spike_limit_mib: 25 }
+  batch: { send_batch_size: 1024, timeout: 2s }
+exporters:
+  otlp:
+    endpoint: jaeger:4317
+    tls: { insecure: true }
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp] }
