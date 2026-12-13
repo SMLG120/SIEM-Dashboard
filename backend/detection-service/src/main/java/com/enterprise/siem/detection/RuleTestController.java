@@ -84,18 +84,23 @@ public class RuleTestController {
     }
 
     private DetectionRule resolve(RuleTestRequest request) {
-        if (request.rule() != null) {
+        return resolve(rules, request.ruleId(), request.rule());
+    }
+
+    /** A draft definition (validated) if given, else the packaged rule with that ID. */
+    static DetectionRule resolve(DetectionRuleRepository rules, String ruleId, DetectionRule draft) {
+        if (draft != null) {
             try {
-                DetectionRuleRepository.validate(request.rule());
+                DetectionRuleRepository.validate(draft);
             } catch (IllegalArgumentException e) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
             }
-            return request.rule();
+            return draft;
         }
-        if (request.ruleId() == null) {
+        if (ruleId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide ruleId or rule");
         }
-        return rules.byId(request.ruleId())
+        return rules.byId(ruleId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Rule not found"));
     }
 

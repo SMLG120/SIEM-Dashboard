@@ -342,6 +342,101 @@ test.describe("Forensic timeline", () => {
   });
 });
 
+test.describe("Rule playground", () => {
+  const page1 = Array.from({ length: 500 }, (_, i) => ({
+    id: `p1-${i}`, timestamp: new Date(Date.UTC(2026, 11, 13, 12, 0, 0) - i * 1000).toISOString(),
+    eventType: "LOGIN_FAILURE", severity: "LOW", sourceIp: "198.51.100.7"
+  }));
+  const page2 = [{ id: "p2-0", timestamp: "2026-12-13T11:00:00Z", eventType: "LOGIN_FAILURE", severity: "LOW", sourceIp: "198.51.100.9" }];
+  const fired = (id: string, group: string, trigger: string) => ({
+    alert: { ...alert, id, evidence: { ...alert.evidence, groupKey: group } }, firedAt: "2026-12-13T11:50:00Z", triggerEventId: trigger
+  });
+
+  test("replays an edited draft over paged history and shows what the change gains and loses", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    const eventRequests: URLSearchParams[] = [];
+    let replayBody: { rule?: { threshold: { count: number } }; ruleId?: string; events: unknown[]; compareWithLive: boolean } | undefined;
+    await mockApi(page, {
+      "GET /api/events": (route, url) => {
+        eventRequests.push(url.searchParams);
+        const body = url.searchParams.get("beforeId") ? page2 : page1;
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+      },
+      "POST /api/rules/replay": (route) => {
+        replayBody = route.request().postDataJSON();
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            ruleId: "SIEM-1008", ruleVersion: 2, ruleType: "THRESHOLD", eventsReplayed: 501,
+            from: "2026-12-13T11:00:00Z", to: "2026-12-13T12:00:00Z", eventsMatchingCondition: 501, alertCount: 2,
+            alertsTruncated: false,
+            alerts: [fired("d-1", "198.51.100.7", "p1-490"), fired("d-2", "198.51.100.9", "p2-0")],
+            topGroups: [{ group: "198.51.100.7", alerts: 1 }, { group: "198.51.100.9", alerts: 1 }],
+            comparison: {
+              liveVersion: 1, liveEnabled: true, liveAlertCount: 2, liveMatchedEvents: 501,
+              onlyDraftAlertIds: ["d-2"], onlyLiveAlerts: [fired("l-9", "203.0.113.9", "x-1")], both: 1
+            }
+          })
+        });
+      }
+    });
+    await page.goto("/rules");
+    await page.getByRole("link", { name: "Edit and replay over history" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Rule Playground" })).toBeVisible();
+
+    const editor = page.getByLabel("Rule definition");
+    await editor.fill((await editor.inputValue()).replace('"count": 10', '"count": 3'));
+    await expect(page.getByText("(edited)")).toBeVisible();
+    await page.getByRole("button", { name: "Replay", exact: true }).click();
+
+    const result = page.getByLabel("Replay result");
+    await expect(result.getByText("+1 / −1")).toBeVisible();
+    await expect(result.getByLabel("Lost alerts")).toContainText("203.0.113.9");
+    await expect(result.getByLabel("Replay alerts")).toContainText("new");
+
+    // History: only the rule's event type, newest-first pages chained by the cursor.
+    expect(eventRequests).toHaveLength(2);
+    expect(eventRequests.every((q) => q.get("eventType") === "LOGIN_FAILURE")).toBe(true);
+    expect(eventRequests[1].get("beforeId")).toBe("p1-499");
+    expect(replayBody?.events).toHaveLength(501);
+    expect(replayBody?.rule?.threshold.count).toBe(3);
+    expect(replayBody?.compareWithLive).toBe(true);
+  });
+
+  test("an unedited rule replays by id, and invalid JSON blocks the run", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    let replayBody: { ruleId?: string; rule?: unknown } | undefined;
+    await mockApi(page, {
+      "GET /api/events": (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(page2) }),
+      "POST /api/rules/replay": (route) => {
+        replayBody = route.request().postDataJSON();
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            ruleId: "SIEM-1008", ruleVersion: 1, ruleType: "THRESHOLD", eventsReplayed: 1, from: page2[0].timestamp,
+            to: page2[0].timestamp, eventsMatchingCondition: 1, alertCount: 0, alertsTruncated: false, alerts: [], topGroups: []
+          })
+        });
+      }
+    });
+    await page.goto("/rules/playground?rule=SIEM-1008");
+    await page.getByRole("button", { name: "Replay", exact: true }).click();
+    await expect(page.getByText("The rule would not have fired.")).toBeVisible();
+    expect(replayBody?.ruleId).toBe("SIEM-1008");
+    expect(replayBody?.rule).toBeUndefined();
+
+    await page.getByLabel("Rule definition").fill("{ not json");
+    await expect(page.getByRole("button", { name: "Replay", exact: true })).toBeDisabled();
+  });
+
+  test("viewers cannot use the playground", async ({ page }) => {
+    await signInAs(page, ["VIEWER"]);
+    await mockApi(page);
+    await page.goto("/rules/playground");
+    await expect(page.getByText("The rule playground is for analysts and managers.")).toBeVisible();
+  });
+});
+
 test.describe("ATT&CK Coverage", () => {
   test("matrix shows covered, disabled-only and uncovered techniques with fired alerts", async ({ page }) => {
     await signInAs(page, ["SECURITY_ANALYST"]);

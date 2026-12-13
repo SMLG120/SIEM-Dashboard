@@ -209,6 +209,31 @@ export type DetectionRule = {
   examples: { match: Partial<SecurityEvent>[]; noMatch: Partial<SecurityEvent>[] };
 };
 
+/** Rule playground replay (POST /api/rules/replay). */
+export type ReplayFired = { alert: SiemAlert; firedAt: string; triggerEventId: string };
+export type ReplayResult = {
+  ruleId: string;
+  ruleVersion: number;
+  ruleType: RuleType;
+  eventsReplayed: number;
+  from: string;
+  to: string;
+  eventsMatchingCondition: number;
+  alertCount: number;
+  alertsTruncated: boolean;
+  alerts: ReplayFired[];
+  topGroups: { group: string; alerts: number }[];
+  comparison?: {
+    liveVersion: number;
+    liveEnabled: boolean;
+    liveAlertCount: number;
+    liveMatchedEvents: number;
+    onlyDraftAlertIds: string[];
+    onlyLiveAlerts: ReplayFired[];
+    both: number;
+  };
+};
+
 export type RuleChange = {
   ruleId: string;
   action: "ENABLE" | "DISABLE" | "SET_SEVERITY";

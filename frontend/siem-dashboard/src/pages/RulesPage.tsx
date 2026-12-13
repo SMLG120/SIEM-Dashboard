@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { FlaskConical, Play } from "lucide-react";
 import type { AuthState } from "../auth";
 import { eventSeverities, type DetectionRule, type RuleCondition, type SecurityEvent } from "../api";
@@ -144,6 +145,11 @@ function RuleDetail({ rule, auth }: { rule: DetectionRule; auth: AuthState }) {
         <SeverityBadge severity={rule.severity} />
       </div>
       <p>{rule.description}</p>
+      {hasAnyRole(auth.roles, WRITE_ROLES) ? (
+        <Link className="inline-link" to={`/rules/playground?rule=${encodeURIComponent(rule.id)}`}>
+          <FlaskConical size={14} /> Edit and replay over history
+        </Link>
+      ) : null}
 
       <h3>Detection logic</h3>
       <ul className="condition-list">

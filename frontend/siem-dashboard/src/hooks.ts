@@ -17,6 +17,7 @@ import {
   type IncidentNote,
   type RuleChange,
   type RuleTestResult,
+  type ReplayResult,
   type Sighting,
   type CreateIncidentInput,
   type DetectionRule,
@@ -335,6 +336,13 @@ export function useRuleHistory(id: string | undefined) {
     queryKey: ["rules", id, "history"],
     queryFn: () => apiGet<RuleChange[]>(`/api/rules/${id}/history`),
     enabled: Boolean(id)
+  });
+}
+
+export function useRuleReplay() {
+  return useMutation({
+    mutationFn: (body: { ruleId?: string; rule?: DetectionRule; events: SecurityEvent[]; compareWithLive: boolean }) =>
+      apiPost<ReplayResult>("/api/rules/replay", body)
   });
 }
 

@@ -8,6 +8,7 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
   "/alerts": { title: "Alerts", subtitle: "Triage queue with detection evidence" },
   "/incidents": { title: "Incident Investigation", subtitle: "Correlated alerts, timeline and notes" },
   "/rules": { title: "Detection Rules", subtitle: "Catalogue, MITRE ATT&CK coverage and rule testing" },
+  "/rules/playground": { title: "Rule Playground", subtitle: "Edit a rule and replay it over stored events" },
   "/timeline": { title: "Forensic Timeline", subtitle: "Everything about one IP, user or host, in order" },
   "/mitre": { title: "ATT&CK Coverage", subtitle: "Which techniques the rules detect, and what fired" },
   "/threat-intel": { title: "Threat Intel", subtitle: "Curated indicators and sightings" },

@@ -1336,3 +1336,8 @@ code {
 .timeline-tag.workflow { color: var(--accent); border-color: rgba(77, 212, 172, 0.5); }
 .pivot { color: #9ecbff; }
 @media (max-width: 640px) { .timeline-entry { grid-template-columns: 1fr; gap: 2px; } }
+
+/* V3 Phase 5: rule playground */
+.rule-editor { width: 100%; min-height: 420px; resize: vertical; padding: 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font-size: 0.78rem; line-height: 1.45; }
+.replay-grid { grid-template-columns: 1.4fr 1.2fr 0.8fr 1.2fr; }
+.danger-text { color: var(--danger); }
