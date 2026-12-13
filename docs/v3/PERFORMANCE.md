@@ -117,3 +117,18 @@ At 80/s the summary measured 0.9 / 8.5 / 547 ms, in the first run after the rebu
 - **Capacity:** alert-service no longer saturates at 40 refreshes/s (≈ 400 tabs). It sustained 80/s (≈ 800 tabs, ~400 requests/s across the five services) with p95 under 35 ms on every endpoint.
 - **Tails:** the p99 spikes at 40/s appear on every service equally, including uncached ones that did not change. They come from the shared machine (k6 plus 15 containers on one Docker Desktop), not from alert-service.
 - **Freshness:** the summary can lag a write by at most the time until the next request after its commit. A value computed while a write commits is not kept as fresh.
+
+## F10 · bulk indexing and monthly indices (ADR-017) · 2026-12-12
+
+Same `drain.sh 50000` method, two runs, after search-service switched to batch listeners with one `_bulk` request per poll (up to 500 records):
+
+| Consumer group | Before (runs 2–3) | After (run 1) | After (run 2) |
+|---|---|---|---|
+| `search-service-events` | 440–485 events/s | **5,319 events/s** (9.4 s) | **5,263 events/s** (9.5 s) |
+| `detection-service` | ≥ 5,814–7,246 | ≥ 9,615 (≤ 5.2 s) | ≥ 9,091 (≤ 5.5 s) |
+| `threat-intelligence-service` | 1,684–2,283 | 3,049 (16.4 s) | 2,994 (16.7 s) |
+
+- **About 11× on search indexing.** The new events went to `siem-events-2026.12`, created from the template (1 shard, 0 replicas, 5 s refresh) with the `siem-retention` policy attached automatically. 100,000 documents take 13.7 MB, against 27.1 MB for 200,021 in the old index.
+- **Granularity:** lag is sampled every ~2 s, so drains under 10 s carry about ±20%. Detection's figures are still bounds, as before.
+- **New bottleneck:** threat-intelligence-service (~3,000/s) is now the slowest consumer. Not addressed in this phase.
+- **Memory afterwards:** OpenSearch 865 MiB of 1 GiB (unchanged; the heap is fixed at 512 MB), search-service 348 of 448 MiB.

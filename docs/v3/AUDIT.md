@@ -192,13 +192,18 @@ Each finding states:
   - Measured (docs/v3/PERFORMANCE.md): page 3000 is 138.8 ms p50 by OFFSET before, 3.3 ms by cursor after, and every depth costs about the same.
   - Incidents and audit were left as they are: they never used OFFSET (plain `LIMIT`, newest first), so they had no deep-page cost to remove. `KeysetCursor` in `common` is ready if they get paging.
 
-#### F10 · OpenSearch writes one document per HTTP request into one ever-growing index (Size M, Now)
+#### F10 · OpenSearch writes one document per HTTP request into one ever-growing index (Size M, Now) · **Fixed (Phase 3, ADR-017)**
 - **Exists:** `OpenSearchSearchIndex.java:86` sends `PUT /{index}/_doc/{id}` for each record. There is one index per type, with no index template, rollover or retention.
 - **Fix:**
   - Use a Kafka batch listener that sends one `_bulk` request per poll.
   - Use time-based indices (`siem-events-YYYY.MM`) with an index template.
   - Add an ISM retention policy and a lower refresh interval.
   - Search uses `search_after` for deep pages.
+- **Outcome:**
+  - One `_bulk` request per Kafka poll took search indexing from 440–485 to ~5,300 events/s, measured with `drain.sh`.
+  - Monthly indices get an explicit-mapping template (0 replicas, 5 s refresh) and the 90-day ISM retention policy, both approved in ADR-017.
+  - Tested against a real OpenSearch 2.15 container, including the old single index staying readable.
+  - `search_after` is deferred until search has paging.
 
 #### F11 · `siem_event` grows forever (Size M, Later)
 - **Exists:** there are good composite `(column, timestamp DESC)` indexes, but no partitioning or retention. Outbox rows *are* cleaned after 7 days, which is good.

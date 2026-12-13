@@ -25,7 +25,7 @@ An ADR records **one decision**: its context, the options considered and the tra
 | 014 | Keep auth-service for now | **Proposed** |
 | 015 | CI-built multi-arch images tagged by commit SHA | **Proposed** |
 | 016 | Cache the alert summary in-process before reaching for Redis | Accepted (implemented) |
-| 017 | Bulk indexing and monthly OpenSearch indices with a retention policy | Accepted (90-day retention) |
+| 017 | Bulk indexing and monthly OpenSearch indices with a retention policy | Accepted (implemented, except `search_after`) |
 
 ---
 
@@ -290,6 +290,14 @@ At 69 lines it adds little. Merging it into the gateway would remove one JVM (ab
 3. **Retention with ISM.** A policy deletes indices older than the retention period. Deleting a whole month's index is cheap; deleting documents one by one is not.
    - **Retention: 90 days** (decided 2026-12-12). PostgreSQL keeps its own copy and is unaffected; this only bounds the search index.
 4. **Deep pages** use `search_after` (the keyset idea of F9, for OpenSearch).
+
+**Implemented (2026-12-12):** items 1–3.
+- **Batch listeners** in search-service. The first failed record is named with `BatchListenerFailedException`, so the shared error handler commits the records before it and retries or dead-letters only that one. Per-document 429/5xx is retried; other statuses are not.
+- **Monthly indices.** `_index_template/siem-events` and `siem-alerts` are put at startup, and before the first write if that failed.
+- **Retention.** ISM policy `siem-retention`, attached through `ism_template`, deletes a monthly index at `retention + 31` days (121 days for 90). That way the newest document in it has had its full 90 days. Configured with `siem.search.retention-days`.
+- **Measured:** search indexing went from 440–485 to ~5,300 events/s (docs/v3/PERFORMANCE.md).
+- **Not done: item 4 (`search_after`).** The search API returns at most 100 newest hits and has no paging, so there is no deep page to fix yet. It belongs with whatever adds search paging.
+- **Pre-V3 indices** `siem-events` and `siem-alerts` are still read, through the `siem-events*` pattern. They are not ISM-managed, and nothing deletes them automatically. Removing them is a manual, deliberate step (docs/operations.md).
 
 **Costs:**
 - About 2 shards per month of retention (each a few MB of heap).
