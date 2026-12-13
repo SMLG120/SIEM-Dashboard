@@ -11,6 +11,9 @@ x-spring-healthcheck: &spring-healthcheck
 services:
   postgres:
     image: postgres:16-alpine
+    # pg_stat_statements: per-query timing for the slow-query view (docs/operations.md). Bundled with
+    # PostgreSQL; a fixed table of 5000 normalised statements (a few MB of shared memory).
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.max=5000"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
@@ -22,6 +25,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/20-app-role.sh:ro
+      - ./infrastructure/postgres/enable-query-stats.sql:/docker-entrypoint-initdb.d/30-query-stats.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s

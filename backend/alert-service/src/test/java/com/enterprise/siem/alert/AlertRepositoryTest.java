@@ -18,9 +18,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@JdbcTest
+// A small count cap so the capped-total path is testable without 10,000 rows.
+@JdbcTest(properties = "siem.alerts.count-cap=5")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({AlertRepository.class, AlertService.class})
+@Import({AlertRepository.class, AlertService.class, SummaryCacheConfig.class})
 // AlertService writes history through the outbox (ADR-008)
 @ImportAutoConfiguration({JacksonAutoConfiguration.class, SiemOutboxAutoConfiguration.class})
 class AlertRepositoryTest {
@@ -122,10 +123,59 @@ class AlertRepositoryTest {
                     AlertStatus.OPEN));
         }
         AlertRepository.Page page = repository.search(new AlertRepository.AlertQuery(List.of(AlertStatus.OPEN), List.of(),
-                "SIEM-9999", null, null, null, AlertRepository.Sort.SEVERITY, 0, 2));
+                "SIEM-9999", null, null, null, AlertRepository.Sort.SEVERITY, 0, 2, null, true));
         assertEquals(3, page.total());
+        assertTrue(page.totalExact());
         assertEquals(List.of(EventSeverity.CRITICAL, EventSeverity.MEDIUM),
                 page.items().stream().map(SiemAlert::severity).toList());
+    }
+
+    /** F9: keyset pages visit every match exactly once, in sort order, even when timestamps tie. */
+    @Test
+    void cursorPagesVisitEveryAlertOnceInOrder() {
+        Instant tied = Instant.parse("2026-03-01T12:00:00Z");
+        List<EventSeverity> severities = List.of(EventSeverity.LOW, EventSeverity.CRITICAL, EventSeverity.HIGH,
+                EventSeverity.CRITICAL, EventSeverity.MEDIUM, EventSeverity.HIGH, EventSeverity.LOW);
+        for (int i = 0; i < severities.size(); i++) {
+            // Four alerts share one timestamp: only the id tiebreaker keeps their order stable.
+            Instant at = i < 4 ? tied : tied.minusSeconds(i);
+            repository.insert(new SiemAlert("K-" + i, at, "SIEM-7777", "r", "d", severities.get(i), "X", "e",
+                    "9.9.9.9", "u", AlertStatus.OPEN));
+        }
+        for (AlertRepository.Sort sort : AlertRepository.Sort.values()) {
+            List<String> expected = repository.search(query("SIEM-7777", sort, 50, null)).items().stream().map(SiemAlert::id).toList();
+            assertEquals(7, expected.size());
+
+            List<String> walked = new java.util.ArrayList<>();
+            String cursor = null;
+            int pages = 0;
+            do {
+                AlertRepository.Page page = repository.search(query("SIEM-7777", sort, 3, cursor == null ? null
+                        : AlertCursor.decode(cursor, sort)));
+                page.items().forEach(a -> walked.add(a.id()));
+                cursor = page.nextCursor();
+                pages++;
+            } while (cursor != null);
+            assertEquals(expected, walked, "cursor walk for sort " + sort);
+            assertEquals(3, pages, "7 alerts in pages of 3, and no empty trailing page");
+        }
+    }
+
+    @Test
+    void totalIsExactUpToTheCapThenALowerBound() {
+        for (int i = 0; i < 7; i++) {
+            repository.insert(new SiemAlert("C-" + i, Instant.now(), "SIEM-6666", "r", "d", EventSeverity.LOW, "X", "e",
+                    "9.9.9.9", "u", AlertStatus.OPEN));
+        }
+        AlertRepository.Page page = repository.search(query("SIEM-6666", AlertRepository.Sort.CREATED, 2, null));
+        assertEquals(5, page.total());
+        org.junit.jupiter.api.Assertions.assertFalse(page.totalExact(), "7 matches with a cap of 5");
+        assertEquals(2, page.items().size());
+    }
+
+    /** Filtered by the test's own rule: other test classes commit alerts to the shared test database. */
+    private static AlertRepository.AlertQuery query(String ruleId, AlertRepository.Sort sort, int size, AlertCursor after) {
+        return new AlertRepository.AlertQuery(List.of(), List.of(), ruleId, null, null, null, sort, 0, size, after, true);
     }
 
     private SiemAlert alert(String id) {

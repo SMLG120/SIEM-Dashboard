@@ -33,16 +33,18 @@ public class AlertService {
     private final AlertRepository repository;
     private final Clock clock;
     private final TransactionalOutbox outbox;
+    private final SummaryCache summaryCache;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public AlertService(AlertRepository repository, TransactionalOutbox outbox) {
-        this(repository, Clock.systemUTC(), outbox);
+    public AlertService(AlertRepository repository, TransactionalOutbox outbox, SummaryCache summaryCache) {
+        this(repository, Clock.systemUTC(), outbox, summaryCache);
     }
 
-    AlertService(AlertRepository repository, Clock clock, TransactionalOutbox outbox) {
+    AlertService(AlertRepository repository, Clock clock, TransactionalOutbox outbox, SummaryCache summaryCache) {
         this.repository = repository;
         this.clock = clock;
         this.outbox = outbox;
+        this.summaryCache = summaryCache;
     }
 
     /**
@@ -60,6 +62,7 @@ public class AlertService {
     public boolean record(SiemAlert alert) {
         boolean created = repository.insert(alert);
         if (created) {
+            summaryCache.invalidateAfterCommit(); // a new alert changes every summary figure
             history(new AlertHistoryEntry(alert.id(), "CREATED", null, AlertStatus.OPEN,
                     "detection-service", "Rule " + alert.ruleId() + " v" + alert.ruleVersion(), clock.instant()));
         }
@@ -79,6 +82,7 @@ public class AlertService {
         Instant now = clock.instant();
         if (from != target) {
             repository.updateStatus(id, target, now);
+            summaryCache.invalidateAfterCommit(); // status counts and open-by-severity change
         }
         String action = target == AlertStatus.OPEN ? "REOPENED" : target.name();
         history(new AlertHistoryEntry(id, action, from, target, actor, comment, now));

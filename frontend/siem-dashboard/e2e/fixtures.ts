@@ -71,7 +71,7 @@ export function defaultRoutes(): Record<string, Handler> {
   return {
     "GET /api/events": json([]),
     "GET /api/alerts": json([alert]),
-    "GET /api/alerts/search": json({ items: [alert], total: 1, page: 0, size: 25 }),
+    "GET /api/alerts/search": json({ items: [alert], total: 1, totalExact: true, page: 0, size: 25, nextCursor: null }),
     "GET /api/alerts/summary": json({
       total: 42,
       byStatus: { OPEN: 30, RESOLVED: 12 },

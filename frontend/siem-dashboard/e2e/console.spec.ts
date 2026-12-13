@@ -86,6 +86,34 @@ test.describe("Alert triage", () => {
     await filtered;
   });
 
+  test("pages through the queue with the server's cursor, and back", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    const seen: string[] = [];
+    await mockApi(page, {
+      "GET /api/alerts/search": (route, url) => {
+        const cursor = url.searchParams.get("cursor");
+        seen.push(cursor ?? "first");
+        const second = cursor === "cursor-2";
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [{ ...alert, id: second ? "alert-2" : alert.id, ruleName: second ? "Second page alert" : alert.ruleName }],
+            total: 10000, totalExact: false, page: 0, size: 25, nextCursor: second ? null : "cursor-2"
+          })
+        });
+      }
+    });
+    await page.goto("/alerts");
+    await expect(page.getByText("10,000+ matching")).toBeVisible();
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByRole("row", { name: /Second page alert/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Next" })).toBeDisabled();
+    await page.getByRole("button", { name: "Previous" }).click();
+    await expect(page.getByRole("row", { name: /Brute force/ })).toBeVisible();
+    expect(seen).toContain("cursor-2");
+    expect(seen.at(-1)).toBe("first");
+  });
+
   test("viewer sees evidence but no workflow actions", async ({ page }) => {
     await signInAs(page, ["VIEWER"]);
     await mockApi(page);

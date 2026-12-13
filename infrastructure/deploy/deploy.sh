@@ -47,4 +47,10 @@ ssh "${REMOTE}" "cd /opt/siem && for s in \$(${COMPOSE} config --services); do $
 echo ">>> Starting the stack"
 ssh "${REMOTE}" "cd /opt/siem && ${COMPOSE} up -d --remove-orphans"
 
+echo ">>> Enabling query statistics (idempotent; a no-op once done)"
+# Volumes created before pg_stat_statements was configured lack the extension. Never fails the deploy.
+ssh "${REMOTE}" "cd /opt/siem && for i in \$(seq 1 30); do ${COMPOSE} exec -T postgres pg_isready -q && break; sleep 2; done; \
+  ${COMPOSE} exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' \
+  < infrastructure/postgres/enable-query-stats.sql || echo 'warning: could not enable pg_stat_statements' >&2"
+
 echo ">>> Done: https://${HOST} at ${SHA:0:12}  (demo login: demo / ${DEMO_PASSWORD})"

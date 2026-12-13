@@ -5,6 +5,7 @@ import com.enterprise.siem.common.model.AlertStatus;
 import com.enterprise.siem.common.model.EventSeverity;
 import com.enterprise.siem.common.model.MitreTechnique;
 import com.enterprise.siem.common.model.SiemAlert;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
@@ -42,7 +43,11 @@ public class AlertRepository {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
 
-    public AlertRepository(JdbcClient jdbc, ObjectMapper json) {
+    private final int countCap;
+
+    public AlertRepository(JdbcClient jdbc, ObjectMapper json,
+                           @Value("${siem.alerts.count-cap:10000}") int countCap) {
+        this.countCap = countCap;
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -194,16 +199,45 @@ public class AlertRepository {
                 ? SEVERITY_RANK + " DESC, created_at DESC, id DESC"
                 : "created_at DESC, id DESC";
 
-        long total = jdbc.sql("SELECT COUNT(*) FROM siem_alert" + filter).params(params).query(Long.class).single();
+        // Counting every match costs a scan of all of them on every request; past the cap the exact
+        // number doesn't change what a person does, so the count stops there (F9).
+        long total = -1;
+        boolean totalExact = true;
+        if (query.countTotal()) {
+            Map<String, Object> countParams = new LinkedHashMap<>(params);
+            countParams.put("cap", countCap + 1);
+            long counted = jdbc.sql("SELECT COUNT(*) FROM (SELECT 1 FROM siem_alert" + filter + " LIMIT :cap) AS capped")
+                    .params(countParams).query(Long.class).single();
+            totalExact = counted <= countCap;
+            total = Math.min(counted, countCap);
+        }
+
+        // Keyset: continue strictly after the cursor's row in the same order (an index range scan).
+        // Without a cursor, the legacy page number still works (OFFSET) for older clients.
         Map<String, Object> pageParams = new LinkedHashMap<>(params);
-        pageParams.put("limit", query.size());
-        pageParams.put("offset", (long) query.page() * query.size());
-        List<AlertDetail> rows = jdbc.sql("SELECT " + COLUMNS + " FROM siem_alert" + filter
+        String pageFilter = filter;
+        long offset = (long) query.page() * query.size();
+        if (query.after() != null) {
+            String key = query.sort() == Sort.SEVERITY
+                    ? "(" + SEVERITY_RANK + ", created_at, id) < (:afterRank, :afterAt, :afterId)"
+                    : "(created_at, id) < (:afterAt, :afterId)";
+            pageFilter = (filter.isEmpty() ? " WHERE " : filter + " AND ") + key;
+            pageParams.put("afterRank", query.after().rank());
+            pageParams.put("afterAt", Timestamp.from(query.after().createdAt()));
+            pageParams.put("afterId", query.after().id());
+            offset = 0;
+        }
+        pageParams.put("limit", query.size() + 1); // one extra row says whether a next page exists
+        pageParams.put("offset", offset);
+        List<SiemAlert> rows = jdbc.sql("SELECT " + COLUMNS + " FROM siem_alert" + pageFilter
                         + " ORDER BY " + order + " LIMIT :limit OFFSET :offset")
                 .params(pageParams)
                 .query(this::detail)
-                .list();
-        return new Page(rows.stream().map(AlertDetail::alert).toList(), total, query.page(), query.size());
+                .list().stream().map(AlertDetail::alert).toList();
+        boolean more = rows.size() > query.size();
+        List<SiemAlert> items = more ? rows.subList(0, query.size()) : rows;
+        String nextCursor = more ? AlertCursor.after(items.getLast(), query.sort()).encode() : null;
+        return new Page(items, total, totalExact, query.page(), query.size(), nextCursor);
     }
 
     public List<AlertDetail> recent(int limit) {
@@ -285,10 +319,16 @@ public class AlertRepository {
     public enum Sort { CREATED, SEVERITY }
 
     public record AlertQuery(List<AlertStatus> statuses, List<EventSeverity> severities, String ruleId,
-                             String assignedTo, String sourceIp, Instant from, Sort sort, int page, int size) {
+                             String assignedTo, String sourceIp, Instant from, Sort sort, int page, int size,
+                             AlertCursor after, boolean countTotal) {
     }
 
-    public record Page(List<SiemAlert> items, long total, int page, int size) {
+    /**
+     * @param total      matches, exact up to the count cap; -1 when not requested
+     * @param totalExact false when there are more matches than {@code total}
+     * @param nextCursor pass as {@code cursor} for the next page; null on the last page
+     */
+    public record Page(List<SiemAlert> items, long total, boolean totalExact, int page, int size, String nextCursor) {
     }
 
     public record RuleCount(String ruleId, String ruleName, long alerts) {

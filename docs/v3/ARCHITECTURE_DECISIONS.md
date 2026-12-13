@@ -16,14 +16,16 @@ An ADR records **one decision**: its context, the options considered and the tra
 | 005 | One PostgreSQL database, table ownership per service | Accepted |
 | 006 | Single-VM Docker Compose with Caddy as the production target | Accepted |
 | 007 | Two-stage, partition-keyed detection with Kafka Streams state | Accepted (implemented) |
-| 008 | Reuse the outbox for audit-relevant events | **Proposed** |
-| 009 | Hash-chained audit log | **Proposed** |
-| 010 | Keep JSON events with a version field; no schema registry yet | **Proposed** |
-| 011 | Correlation ID propagation now, OpenTelemetry later | **Proposed** |
+| 008 | Reuse the outbox for audit-relevant events | Accepted (implemented) |
+| 009 | Hash-chained audit log | Accepted (implemented) |
+| 010 | Keep JSON events with a version field; no schema registry yet | Accepted (implemented) |
+| 011 | Correlation ID propagation now, OpenTelemetry later | Step 1 implemented (Phase 1); step 2 **Proposed** |
 | 012 | Measure before partitioning or sharding PostgreSQL | **Proposed** |
 | 013 | No multi-tenancy in V3 | **Proposed** |
 | 014 | Keep auth-service for now | **Proposed** |
 | 015 | CI-built multi-arch images tagged by commit SHA | **Proposed** |
+| 016 | Cache the alert summary in-process before reaching for Redis | Accepted (implemented) |
+| 017 | Bulk indexing and monthly OpenSearch indices with a retention policy | Accepted (implemented, except `search_after`) |
 
 ---
 
@@ -240,3 +242,65 @@ At 69 lines it adds little. Merging it into the gateway would remove one JVM (ab
 - It pushes them to GHCR (free for public repositories) tagged with `sha-<commit>`.
 - `deploy.sh` pulls the exact tags.
 - `latest` is never deployed.
+
+## ADR-016 · Cache the alert summary in-process before reaching for Redis (Accepted, implemented)
+
+**Decision (2026-12-12):** option A, approved.
+
+**Context (measured, docs/v3/PERFORMANCE.md):**
+- With 200,000 alerts, 96% of database time under dashboard load is the four whole-table aggregates behind `GET /api/alerts/summary`.
+- Every open tab recomputes them every 10 s. alert-service saturates at about 40 refreshes/s (≈ 400 tabs): p50 9.5 s.
+- Computing them in one pass is **not** a fix. `GROUPING SETS` measured 122 ms against ~94 ms for the four separate queries.
+- The cost grows with the table, not with the number of people looking at the result. So the lever is computing it once per short interval and sharing the answer.
+- Nothing else on the dashboard needs a cache: incidents, events and the detection summary stay under 70 ms p95 at 20 refreshes/s. Threat-intel lookups are not on the dashboard's path.
+
+| Option | How | Gains | Costs |
+|---|---|---|---|
+| **A. In-process cache** | The summary is held in alert-service memory for 5 s ± 1 s jitter. One computation at a time per instance (single-flight); others wait for it or get the previous value. Evicted locally on every alert write. Hit/miss/compute-time metrics. | At most one computation per 5 s per instance, whatever the number of tabs. No new dependency, so Redis being down can't break it. | With N instances, N computations per 5 s, and a write on one instance doesn't evict another's copy (up to 5 s stale). Neither matters at one instance per service (ADR-006). |
+| B. Redis cache-aside (the roadmap's F12) | Shared entry with TTL + jitter, cross-instance single-flight via `SET NX` lock, DB fallback when Redis is down. | One computation per 5 s for the whole cluster; one eviction for all instances. | alert-service gains a runtime dependency and a network hop, plus failure modes (Redis down, lock expiry) that need tests. It pays off only with several instances. |
+| C. Maintained counters | Summary rows updated in the same transaction as every alert write. | Always exact, O(1) to read. | Every write touches a hot counter row (lock contention); top-10 rules still needs a query; drift risk. |
+
+**Proposal:** A now, behind a small `SummaryCache` interface, so B can replace it when alert-service runs more than one instance.
+- Authorization is not cached: every request still validates its JWT.
+- PostgreSQL stays the source of truth.
+- Staleness is at most ~6 s, which is shorter than the dashboard's own 10 s refresh.
+- **Success check:** rerun the 20/s and 40/s dashboard scenarios; the summary's share of DB time should collapse and 40/s should no longer saturate.
+
+**Implemented:** `SummaryCache` / `InProcessSummaryCache` in alert-service.
+- Settings: `siem.alerts.summary-cache.ttl` (default 5s; 0 turns it off) and `siem.alerts.summary-cache.jitter` (1s).
+- `AlertService` evicts after the commit of a new alert or a status change.
+- Metrics: `siem_cache_requests_total{cache="alert_summary",result=hit|miss|stale|fallback}` and `siem_cache_compute_seconds`.
+- **Measured:** summary p95 829 → 4.6 ms at 20 refreshes/s and 16.6 s → 12.3 ms at 40/s; 35 computations instead of ~8,200 (docs/v3/PERFORMANCE.md).
+
+## ADR-017 · Bulk indexing and monthly OpenSearch indices with retention (Accepted)
+
+**Decision (2026-12-12):** approved as proposed, with **90 days** of searchable retention.
+
+**Context (measured):**
+- search-service indexes 440–485 events/s with one `PUT /_doc` per event, about 10× slower than any other consumer. It is now the pipeline's bottleneck.
+- There is one ever-growing index per type with dynamic mappings, the default 1 s refresh, and no retention. OpenSearch already used 848 MiB of its 1 GiB container after 200k events.
+
+**Proposal:**
+1. **Bulk writes.** A Kafka batch listener sends one `_bulk` request per poll (up to 500 records). Per-item failures are retried, then dead-lettered, so one bad document doesn't fail the batch. Expected to remove most of the per-request overhead; **to be measured** with `drain.sh`.
+2. **Monthly indices** `siem-events-YYYY.MM` / `siem-alerts-YYYY.MM`, chosen from the record's own timestamp, behind an index template:
+   - explicit mappings (keyword vs text, no dynamic `.keyword` copies);
+   - 1 shard, 0 replicas (single node);
+   - `refresh_interval: 5s`, so documents become searchable up to 5 s later (the dashboard refreshes every 10 s).
+   - Searches read `siem-events-*`, so the existing single index stays readable until it ages out.
+3. **Retention with ISM.** A policy deletes indices older than the retention period. Deleting a whole month's index is cheap; deleting documents one by one is not.
+   - **Retention: 90 days** (decided 2026-12-12). PostgreSQL keeps its own copy and is unaffected; this only bounds the search index.
+4. **Deep pages** use `search_after` (the keyset idea of F9, for OpenSearch).
+
+**Implemented (2026-12-12):** items 1–3.
+- **Batch listeners** in search-service. The first failed record is named with `BatchListenerFailedException`, so the shared error handler commits the records before it and retries or dead-letters only that one. Per-document 429/5xx is retried; other statuses are not.
+- **Monthly indices.** `_index_template/siem-events` and `siem-alerts` are put at startup, and before the first write if that failed.
+- **Retention.** ISM policy `siem-retention`, attached through `ism_template`, deletes a monthly index at `retention + 31` days (121 days for 90). That way the newest document in it has had its full 90 days. Configured with `siem.search.retention-days`.
+- **Measured:** search indexing went from 440–485 to ~5,300 events/s (docs/v3/PERFORMANCE.md).
+- **Not done: item 4 (`search_after`).** The search API returns at most 100 newest hits and has no paging, so there is no deep page to fix yet. It belongs with whatever adds search paging.
+- **Pre-V3 indices** `siem-events` and `siem-alerts` are still read, through the `siem-events*` pattern. They are not ISM-managed, and nothing deletes them automatically. Removing them is a manual, deliberate step (docs/operations.md).
+
+**Costs:**
+- About 2 shards per month of retention (each a few MB of heap).
+- An index-template bootstrap step at search-service start.
+- Documents become searchable 5 s later instead of 1 s.
+

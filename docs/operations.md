@@ -39,6 +39,17 @@ APIs read straight from PostgreSQL, so lists survive restarts. Detection's corre
 - `http://localhost:18088` opens Keycloak; PostgreSQL, Redis, Kafka, and OpenSearch report healthy.
 - Injected rows survive restarts: `docker exec -it siem_dashboard-postgres-1 psql -U siem_app -d siem -c "SELECT COUNT(*) FROM siem_event"` matches the number of ingested events.
 
+## Performance tooling
+
+- **Slow queries:** `pg_stat_statements` is enabled. Top statements by total time:
+  `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT calls, round(mean_exec_time::numeric,1) AS mean_ms, left(query,100) FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10"'`
+- **Alert-summary cache (ADR-016):** `siem_cache_requests_total{cache="alert_summary"}` by `result` (hit, miss, stale, fallback) and `siem_cache_compute_seconds`. A rising `fallback` count means the summary query is failing and the previous value is being served. `SIEM_ALERTS_SUMMARY_CACHE_TTL=0` turns the cache off.
+- **Search index lifecycle (ADR-017):**
+  - Events and alerts are written to monthly indices (`siem-events-YYYY.MM`). ISM deletes each one 121 days after creation, so every document stays searchable for at least 90 days. Change this with `SIEM_SEARCH_RETENTION_DAYS`; it applies to indices created afterwards.
+  - Check: `curl -s localhost:9200/_plugins/_ism/explain/siem-*`.
+  - The pre-V3 `siem-events` / `siem-alerts` indices are still searched, but nothing deletes them. Once they're older than the retention period, an operator may drop them: `curl -XDELETE localhost:9200/siem-events`. **This is irreversible**, so check `_cat/indices` first. PostgreSQL still holds every event and alert.
+- **Load tests** (local stacks only; they insert synthetic data): `scripts/load-test.sh` and `infrastructure/load/drain.sh`; method and results in `docs/v3/PERFORMANCE.md`.
+
 ## Following one request through the logs
 
 Every log line written while handling a request, or a Kafka record that request caused, carries its correlation ID: in brackets after the thread name in text logs, or as the `correlationId` field in JSON logs. The ID is the `X-Correlation-Id` response header, and the `correlationId` member of any error body.

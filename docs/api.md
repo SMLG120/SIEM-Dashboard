@@ -64,7 +64,7 @@ Roles: `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`, `VIEWER`.
 Roles: reads for `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`, `VIEWER`; status transitions for `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`.
 
 - `GET /api/alerts` — most recent alerts, optionally filtered by `?status=`.
-- `GET /api/alerts/search?status=&severity=&ruleId=&assignedTo=&sourceIp=&from=&sort=created|severity&page=0&size=50` — filtered, paged (`size` ≤ 200) query; `status` and `severity` may repeat. Returns `{ items, total, page, size }`.
+- `GET /api/alerts/search?status=&severity=&ruleId=&assignedTo=&sourceIp=&from=&sort=created|severity&size=50&cursor=` — filtered, paged (`size` ≤ 200) query; `status` and `severity` may repeat. Returns `{ items, total, totalExact, page, size, nextCursor }`. For the next page pass `nextCursor` as `cursor` (opaque, tied to the sort; `null` on the last page); every page costs the same however deep. `total` is exact up to 10,000, after which `totalExact` is `false`. `page=N` (OFFSET) still works for older clients but gets slower with depth; `cursor` and `page` > 0 together are rejected with `400`.
 - `GET /api/alerts/summary` — `{ total, byStatus, openBySeverity, topRules }` from the database.
 - `GET /api/alerts/{id}/history` — append-only workflow history (`action`, `fromStatus`, `toStatus`, `actor`, `detail`, `occurredAt`).
 - `GET /api/alerts/{id}` — a single alert.

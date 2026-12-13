@@ -30,10 +30,12 @@ public class AlertController {
 
     private final AlertRepository repository;
     private final AlertService alertService;
+    private final SummaryCache summaryCache;
 
-    public AlertController(AlertRepository repository, AlertService alertService) {
+    public AlertController(AlertRepository repository, AlertService alertService, SummaryCache summaryCache) {
         this.repository = repository;
         this.alertService = alertService;
+        this.summaryCache = summaryCache;
     }
 
     /** v1-compatible list: newest first, optionally filtered by status. */
@@ -41,10 +43,14 @@ public class AlertController {
     public List<SiemAlert> listAlerts(@RequestParam(required = false) String status) {
         List<AlertStatus> statuses = status == null || status.isBlank() ? List.of() : List.of(parse(AlertStatus.class, status));
         return repository.search(new AlertRepository.AlertQuery(statuses, List.of(), null, null, null, null,
-                AlertRepository.Sort.CREATED, 0, LEGACY_LIST_LIMIT)).items();
+                AlertRepository.Sort.CREATED, 0, LEGACY_LIST_LIMIT, null, false)).items(); // no count: unused here
     }
 
-    /** Filtered, paginated queue for the alerts page. */
+    /**
+     * Filtered, paginated queue for the alerts page. Page with {@code cursor} (the previous response's
+     * {@code nextCursor}): every page costs the same however deep (F9). {@code page} still works for
+     * older clients. {@code total} is exact up to 10,000 ({@code totalExact} says whether it was capped).
+     */
     @GetMapping("/search")
     public AlertRepository.Page search(
             @RequestParam(required = false) List<String> status,
@@ -55,20 +61,33 @@ public class AlertController {
             @RequestParam(required = false) Instant from,
             @RequestParam(defaultValue = "created") String sort,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
+            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(required = false) String cursor) {
         if (page < 0 || page > 10_000 || size < 1 || size > MAX_PAGE_SIZE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "page must be 0..10000 and size 1.." + MAX_PAGE_SIZE);
+        }
+        AlertRepository.Sort order = parse(AlertRepository.Sort.class, sort);
+        AlertCursor after = null;
+        if (cursor != null && !cursor.isBlank()) {
+            if (page != 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "use either cursor or page, not both");
+            }
+            try {
+                after = AlertCursor.decode(cursor, order);
+            } catch (IllegalArgumentException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
         }
         return repository.search(new AlertRepository.AlertQuery(
                 status == null ? List.of() : status.stream().map(s -> parse(AlertStatus.class, s)).toList(),
                 severity == null ? List.of() : severity.stream().map(s -> parse(EventSeverity.class, s)).toList(),
                 blankToNull(ruleId), blankToNull(assignedTo), blankToNull(sourceIp), from,
-                parse(AlertRepository.Sort.class, sort), page, size));
+                order, page, size, after, true));
     }
 
     @GetMapping("/summary")
     public AlertRepository.Summary summary() {
-        return repository.summary();
+        return summaryCache.get(repository::summary); // ADR-016: at most once per ~5 s, however many tabs
     }
 
     @GetMapping("/{id}")

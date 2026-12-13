@@ -178,28 +178,39 @@ Each finding states:
 
   About 7 ms per message before: one broker round-trip plus the producer's `linger.ms` (5 ms by default in Kafka clients 4.x), paid one message at a time. These are local-broker numbers; on a real network the old design loses more, because it pays the extra latency per message instead of per batch. Not measured: the Oracle A1 host, a multi-broker cluster.
 
-#### F9 · Alert list uses OFFSET pagination and COUNT(*) (Size S, Now)
+#### F9 · Alert list uses OFFSET pagination and COUNT(*) (Size S, Now) · **Fixed (Phase 3)**
 - **Exists:** `AlertRepository.java:197-202` runs `COUNT(*)` and then `LIMIT … OFFSET …`. Events already use keyset (cursor) pagination (`EventRepository.java:101`), and audit and incidents use plain `LIMIT`.
 - **Why it matters:** `OFFSET 10000` makes PostgreSQL read and discard 10,000 rows. A keyset query (`WHERE (created_at, id) < (:t, :id)`) jumps straight to the page using the index, so its cost stays the same on any page.
 - **Fix:**
   - Use keyset pagination on alerts, incidents and audit.
   - Make `total` optional or estimated.
   - Keep `page` working for old clients as a backward-compatible fallback.
+- **Outcome:**
+  - `GET /api/alerts/search?cursor=` pages by keyset for both sort orders, using new indexes `(created_at DESC, id DESC)` and a severity-rank expression index (V5). `?page=` still works.
+  - `total` is exact up to 10,000, with `totalExact`. The legacy list no longer counts at all.
+  - The dashboard's Previous/Next uses cursors.
+  - Measured (docs/v3/PERFORMANCE.md): page 3000 is 138.8 ms p50 by OFFSET before, 3.3 ms by cursor after, and every depth costs about the same.
+  - Incidents and audit were left as they are: they never used OFFSET (plain `LIMIT`, newest first), so they had no deep-page cost to remove. `KeysetCursor` in `common` is ready if they get paging.
 
-#### F10 · OpenSearch writes one document per HTTP request into one ever-growing index (Size M, Now)
+#### F10 · OpenSearch writes one document per HTTP request into one ever-growing index (Size M, Now) · **Fixed (Phase 3, ADR-017)**
 - **Exists:** `OpenSearchSearchIndex.java:86` sends `PUT /{index}/_doc/{id}` for each record. There is one index per type, with no index template, rollover or retention.
 - **Fix:**
   - Use a Kafka batch listener that sends one `_bulk` request per poll.
   - Use time-based indices (`siem-events-YYYY.MM`) with an index template.
   - Add an ISM retention policy and a lower refresh interval.
   - Search uses `search_after` for deep pages.
+- **Outcome:**
+  - One `_bulk` request per Kafka poll took search indexing from 440–485 to ~5,300 events/s, measured with `drain.sh`.
+  - Monthly indices get an explicit-mapping template (0 replicas, 5 s refresh) and the 90-day ISM retention policy, both approved in ADR-017.
+  - Tested against a real OpenSearch 2.15 container, including the old single index staying readable.
+  - `search_after` is deferred until search has paging.
 
 #### F11 · `siem_event` grows forever (Size M, Later)
 - **Exists:** there are good composite `(column, timestamp DESC)` indexes, but no partitioning or retention. Outbox rows *are* cleaned after 7 days, which is good.
 - **Fix:** monthly declarative partitions on `timestamp`, plus a retention job that detaches and drops old partitions.
 - **Why later:** partitioning has real migration cost. The data volume will be measured first (ADR-012).
 
-#### F12 · Redis is used only for rate limiting (Size M, Phase 3)
+#### F12 · Redis is used only for rate limiting (Size M, Phase 3) · **Fixed (Phase 3, ADR-016)**
 - **Fix:** add a cache-aside layer for dashboard aggregates (`AlertRepository` summary queries), threat-intel lookups and incident summaries. It needs:
   - TTL plus random jitter.
   - Single-flight locking to prevent stampedes.
@@ -208,6 +219,10 @@ Each finding states:
 - Authorization is never cached: the JWT is checked on every request.
 - Redis is never the source of truth.
 - **Benefit:** this needs to be measured. The dashboard refreshes every 10 s per open tab (`hooks.ts:37`), so the aggregate queries run repeatedly.
+- **Outcome:**
+  - Measuring first narrowed the target. Only the alert summary needed a cache: its whole-table aggregates were 96% of database time under dashboard load. Incident lists, events and the detection summary stayed in single-digit milliseconds, and threat-intel lookups are not on the dashboard's path.
+  - Per ADR-016 (approved), the cache is in-process with TTL + jitter, single-flight, eviction after commit, a fallback to the previous value, and hit/miss metrics. That means no new runtime dependency. The interface lets Redis replace it when alert-service runs several instances.
+  - Measured: summary p95 829 → 4.6 ms at 20 refreshes/s, and alert-service no longer saturates at 40/s.
 
 ### 4.4 Reliability and architecture
 
