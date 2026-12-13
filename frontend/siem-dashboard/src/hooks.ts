@@ -18,6 +18,8 @@ import {
   type RuleChange,
   type RuleTestResult,
   type ReplayResult,
+  type EventGraph,
+  type EntityAlerts,
   type Sighting,
   type CreateIncidentInput,
   type DetectionRule,
@@ -98,6 +100,35 @@ export function useTimeline(subject?: TimelineSubject) {
     }
   });
   return { events, alerts };
+}
+
+export type GraphQuery = { seeds: { kind: "ip" | "user" | "host"; value: string }[]; from: string; to: string; hops: number };
+
+/** The graph, then one overlay call for the alert counts of its busiest IP and user nodes. */
+export function useAttackGraph(query?: GraphQuery) {
+  const graph = useQuery({
+    queryKey: ["attack-graph", query],
+    enabled: Boolean(query?.seeds.length),
+    queryFn: () => {
+      const q = new URLSearchParams({ from: query!.from, to: query!.to, hops: String(query!.hops), maxEdges: "200" });
+      query!.seeds.forEach((s) => q.append(s.kind, s.value));
+      return apiGet<EventGraph>(`/api/events/graph?${q}`);
+    }
+  });
+  const overlayNodes = (graph.data?.nodes ?? [])
+    .filter((n) => n.kind !== "host")
+    .sort((a, b) => Number(b.seed) - Number(a.seed) || b.events - a.events)
+    .slice(0, 150);
+  const alerts = useQuery({
+    queryKey: ["attack-graph-alerts", query, overlayNodes.map((n) => n.id)],
+    enabled: overlayNodes.length > 0,
+    queryFn: () => {
+      const q = new URLSearchParams({ from: query!.from, to: query!.to });
+      overlayNodes.forEach((n) => q.append(n.kind, n.value));
+      return apiGet<EntityAlerts[]>(`/api/alerts/entities?${q}`);
+    }
+  });
+  return { graph, alerts };
 }
 
 export function useMitreCoverage() {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { AlertHistoryEntry, SecurityEvent, SiemAlert } from "../api";
-import { formatTime, MitreChips, SeverityBadge, timelineHref } from "../components";
+import { formatTime, graphHref, MitreChips, SeverityBadge, timelineHref } from "../components";
 import { useTimeline, type TimelineSubject } from "../hooks";
 
 const KINDS = { ip: "IP address", user: "User", host: "Host" } as const;
@@ -82,7 +82,10 @@ export function TimelinePage() {
               {KINDS[kind]} <span className="mono">{value}</span>
             </h2>
             <span>
-              {formatTime(subject.from)} → {formatTime(subject.to)}
+              {formatTime(subject.from)} → {formatTime(subject.to)} ·{" "}
+              <Link className="inline-link" to={graphHref([{ kind, value }], windowKey === "90d" ? "30d" : windowKey)}>
+                Attack graph
+              </Link>
             </span>
           </div>
           <div className="toolbar-row">

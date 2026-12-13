@@ -147,6 +147,24 @@ class AlertRepositoryTest {
         assertEquals(0, repository.timeline("9.9.9.9", null, base, base.plusSeconds(3600), 10).alerts().size());
     }
 
+    @Test
+    void entityAlertsCountPerIpAndUserWithTheHighestSeverity() {
+        Instant base = Instant.parse("2099-10-01T00:00:00Z");
+        insertWithMitre("EN-1", base.plusSeconds(10), List.of());   // ip 1.2.3.4, user bob
+        insertWithMitre("EN-2", base.plusSeconds(20), List.of());
+        insertWithMitre("EN-OLD", base.minusSeconds(10), List.of());
+
+        var rows = repository.entityAlerts(List.of("1.2.3.4", "9.9.9.9"), List.of("bob"), base, base.plusSeconds(3600));
+
+        assertEquals(2, rows.size(), "nothing for an IP without alerts");
+        var ip = rows.stream().filter(r -> r.kind().equals("ip")).findFirst().orElseThrow();
+        assertEquals("1.2.3.4", ip.value());
+        assertEquals(2, ip.alerts());
+        assertEquals(base.plusSeconds(20), ip.lastAlert());
+        assertEquals(com.enterprise.siem.common.model.EventSeverity.HIGH, ip.maxSeverity());
+        assertEquals(2, rows.stream().filter(r -> r.kind().equals("user")).findFirst().orElseThrow().alerts());
+    }
+
     private void insertWithMitre(String id, Instant at, List<com.enterprise.siem.common.model.MitreTechnique> mitre) {
         assertTrue(repository.insert(new SiemAlert(id, at, "SIEM-1008", "Brute", "d", EventSeverity.HIGH, "LOGIN_FAILURE",
                 "e-" + id, "1.2.3.4", "bob", AlertStatus.OPEN, 1, mitre, null, SiemAlert.CURRENT_SCHEMA_VERSION)));

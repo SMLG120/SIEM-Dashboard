@@ -23,6 +23,7 @@ test.describe("Command Overview", () => {
       ["Incidents", "Incident Investigation"],
       ["Detection Rules", "Detection Rules"],
       ["Timeline", "Forensic Timeline"],
+      ["Attack Graph", "Attack Graph"],
       ["ATT&CK Coverage", "ATT&CK Coverage"],
       ["Threat Intel", "Threat Intel"],
       ["Platform Health", "Platform Health"],
@@ -339,6 +340,89 @@ test.describe("Forensic timeline", () => {
     await page.goto("/timeline?ip=198.51.100.7");
     await page.getByRole("link", { name: "Brute force from single source" }).click();
     await expect(page.getByRole("dialog", { name: "Alert details" })).toBeVisible();
+  });
+});
+
+test.describe("Attack graph", () => {
+  const t = "2026-12-13T10:00:00Z";
+  const node = (id: string, hop: number, seed = false, events = 6) => ({
+    id, kind: id.slice(0, id.indexOf(":")), value: id.slice(id.indexOf(":") + 1), hop, seed, events
+  });
+  const edge = (source: string, target: string, kind: string, events: number, types: Record<string, number>, ports: number[] = []) => ({
+    source, target, kind, events, eventTypes: types, ports, firstSeen: t, lastSeen: t
+  });
+  const story = {
+    nodes: [node("ip:203.0.113.66", 0, true), node("ip:10.0.0.5", 1), node("user:svc", 1), node("ip:10.0.0.9", 2), node("host:ws-17", 2)],
+    edges: [
+      edge("ip:203.0.113.66", "ip:10.0.0.5", "NETWORK", 6, { LOGIN_FAILURE: 5, LOGIN_SUCCESS: 1 }, [22]),
+      edge("ip:203.0.113.66", "user:svc", "ACTED_AS", 1, { LOGIN_SUCCESS: 1 }),
+      edge("ip:10.0.0.5", "ip:10.0.0.9", "NETWORK", 2, { NETWORK_FLOW: 2 }, [139, 445]),
+      edge("user:svc", "host:ws-17", "ON_HOST", 2, { NETWORK_FLOW: 2 })
+    ],
+    truncated: false
+  };
+
+  test("lays out the path left to right with alerts, and expands from a node", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    let graphQuery: URLSearchParams | undefined;
+    let overlayQuery: URLSearchParams | undefined;
+    await mockApi(page, {
+      "GET /api/events/graph": (route, url) => {
+        graphQuery = url.searchParams;
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify(story) });
+      },
+      "GET /api/alerts/entities": (route, url) => {
+        overlayQuery = url.searchParams;
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify([{ kind: "ip", value: "203.0.113.66", alerts: 3, maxSeverity: "HIGH", lastAlert: t }])
+        });
+      }
+    });
+    await page.goto("/timeline?ip=203.0.113.66&window=7d");
+    await page.getByLabel("Timeline", { exact: true }).getByRole("link", { name: "Attack graph" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Attack Graph" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "5 entities, 4 links" })).toBeVisible();
+    expect(graphQuery?.getAll("ip")).toEqual(["203.0.113.66"]);
+    expect(graphQuery?.get("hops")).toBe("1");
+    expect(overlayQuery?.getAll("ip").sort()).toEqual(["10.0.0.5", "10.0.0.9", "203.0.113.66"]);
+    expect(overlayQuery?.getAll("user")).toEqual(["svc"]);
+    expect(overlayQuery?.getAll("host")).toEqual([]);
+
+    const attacker = page.getByRole("button", { name: "ip 203.0.113.66, 3 alerts" });
+    await expect(attacker).toContainText("external");
+    const x = async (name: string) => (await page.getByRole("button", { name, exact: true }).boundingBox())!.x;
+    expect(await x("ip 203.0.113.66, 3 alerts")).toBeLessThan(await x("ip 10.0.0.5"));
+    expect(await x("ip 10.0.0.5")).toBeLessThan(await x("ip 10.0.0.9"));
+
+    await page.getByRole("button", { name: "ip 10.0.0.5", exact: true }).click();
+    const detail = page.getByLabel("Entity details");
+    await expect(detail).toContainText("internal address");
+    await expect(detail.getByLabel("Links")).toContainText("ports 139, 445");
+    await expect(detail.getByLabel("Links")).toContainText("LOGIN_FAILURE ×5");
+    await detail.getByRole("button", { name: "Expand from here" }).click();
+    await expect(page).toHaveURL(/ip=203\.0\.113\.66.*ip=10\.0\.0\.5|ip=10\.0\.0\.5.*ip=203\.0\.113\.66/);
+    await expect(page.getByLabel("Seeds", { exact: true })).toContainText("ip 10.0.0.5");
+  });
+
+  test("a cycle between two hosts still renders both", async ({ page }) => {
+    await signInAs(page, ["VIEWER"]);
+    await mockApi(page, {
+      "GET /api/events/graph": (route) =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            nodes: [node("ip:10.0.0.1", 0, true), node("ip:10.0.0.2", 1)],
+            edges: [edge("ip:10.0.0.1", "ip:10.0.0.2", "NETWORK", 3, { NETWORK_FLOW: 3 }), edge("ip:10.0.0.2", "ip:10.0.0.1", "NETWORK", 1, { NETWORK_FLOW: 1 })],
+            truncated: true
+          })
+        }),
+      "GET /api/alerts/entities": (route) => route.fulfill({ contentType: "application/json", body: "[]" })
+    });
+    await page.goto("/graph?ip=10.0.0.1&window=24h&hops=2");
+    await expect(page.getByRole("button", { name: "ip 10.0.0.1", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "ip 10.0.0.2", exact: true })).toBeVisible();
+    await expect(page.getByText("Showing the strongest links only")).toBeVisible();
   });
 });
 

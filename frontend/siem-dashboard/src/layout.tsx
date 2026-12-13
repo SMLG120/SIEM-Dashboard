@@ -1,4 +1,4 @@
-import { Activity, Crosshair, Database, Globe2, Grid3x3, History, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
+import { Activity, Crosshair, Database, Globe2, Grid3x3, History, Network, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { logout, type AuthState } from "./auth";
 
@@ -9,6 +9,7 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
   "/incidents": { title: "Incident Investigation", subtitle: "Correlated alerts, timeline and notes" },
   "/rules": { title: "Detection Rules", subtitle: "Catalogue, MITRE ATT&CK coverage and rule testing" },
   "/rules/playground": { title: "Rule Playground", subtitle: "Edit a rule and replay it over stored events" },
+  "/graph": { title: "Attack Graph", subtitle: "How IPs, users and hosts are linked by events" },
   "/timeline": { title: "Forensic Timeline", subtitle: "Everything about one IP, user or host, in order" },
   "/mitre": { title: "ATT&CK Coverage", subtitle: "Which techniques the rules detect, and what fired" },
   "/threat-intel": { title: "Threat Intel", subtitle: "Curated indicators and sightings" },
@@ -46,6 +47,9 @@ export function AppLayout({ auth }: { auth: AuthState }) {
           </NavLink>
           <NavLink to="/timeline">
             <History size={18} /> Timeline
+          </NavLink>
+          <NavLink to="/graph">
+            <Network size={18} /> Attack Graph
           </NavLink>
           <NavLink to="/mitre">
             <Grid3x3 size={18} /> ATT&CK Coverage

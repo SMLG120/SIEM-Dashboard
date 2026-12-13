@@ -122,6 +122,36 @@ public class AlertController {
         return repository.timeline(cleanIp, cleanUser, from, end, limit);
     }
 
+    /**
+     * Attack graph overlay (Phase 5): alerts per IP and per user in [from, to), at most 150 entities and
+     * 30 days. {@code to} defaults to now.
+     */
+    @GetMapping("/entities")
+    public List<AlertRepository.EntityAlerts> entities(
+            @RequestParam(required = false) List<String> ip,
+            @RequestParam(required = false) List<String> user,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant to) {
+        List<String> ips = clean(ip);
+        List<String> users = clean(user);
+        if (ips.isEmpty() && users.isEmpty() || ips.size() + users.size() > 150) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Give 1 to 150 entities (ip or user)");
+        }
+        if (ips.stream().anyMatch(v -> v.length() > 64 || !v.matches("[0-9A-Fa-f:.]+"))
+                || users.stream().anyMatch(v -> v.length() > 128)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid ip or user");
+        }
+        Instant end = to == null ? Instant.now() : to;
+        if (!from.isBefore(end) || java.time.Duration.between(from, end).toDays() > 30) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must be before to, at most 30 days apart");
+        }
+        return repository.entityAlerts(ips, users, from, end);
+    }
+
+    private static List<String> clean(List<String> values) {
+        return values == null ? List.of() : values.stream().filter(v -> v != null && !v.isBlank()).map(String::trim).distinct().toList();
+    }
+
     /** Alerts per MITRE technique over the last {@code days} days (1-365), for the ATT&CK coverage view. */
     @GetMapping("/mitre")
     public List<AlertRepository.TechniqueCount> techniqueCounts(@RequestParam(defaultValue = "30") int days) {

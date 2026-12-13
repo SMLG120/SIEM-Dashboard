@@ -209,6 +209,21 @@ export type DetectionRule = {
   examples: { match: Partial<SecurityEvent>[]; noMatch: Partial<SecurityEvent>[] };
 };
 
+/** Attack graph (GET /api/events/graph) and its alert overlay (GET /api/alerts/entities). */
+export type GraphNode = { id: string; kind: "ip" | "user" | "host"; value: string; hop: number; seed: boolean; events: number };
+export type GraphEdge = {
+  source: string;
+  target: string;
+  kind: "NETWORK" | "ACTED_AS" | "ON_HOST";
+  events: number;
+  eventTypes: Record<string, number>;
+  ports: number[];
+  firstSeen: string;
+  lastSeen: string;
+};
+export type EventGraph = { nodes: GraphNode[]; edges: GraphEdge[]; truncated: boolean };
+export type EntityAlerts = { kind: "ip" | "user"; value: string; alerts: number; maxSeverity: EventSeverity; lastAlert: string };
+
 /** Rule playground replay (POST /api/rules/replay). */
 export type ReplayFired = { alert: SiemAlert; firedAt: string; triggerEventId: string };
 export type ReplayResult = {

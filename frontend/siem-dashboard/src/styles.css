@@ -1341,3 +1341,25 @@ code {
 .rule-editor { width: 100%; min-height: 420px; resize: vertical; padding: 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font-size: 0.78rem; line-height: 1.45; }
 .replay-grid { grid-template-columns: 1.4fr 1.2fr 0.8fr 1.2fr; }
 .danger-text { color: var(--danger); }
+
+/* V3 Phase 5: attack graph */
+.graph-split { grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr); }
+.graph-scroll { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 6px; background: #0a111c; }
+.graph-edge { fill: none; stroke: #3a4a66; opacity: 0.85; }
+.graph-edge.acted_as { stroke: #8a6fd6; stroke-dasharray: 5 3; }
+.graph-edge.on_host { stroke: #3f8fbf; stroke-dasharray: 2 3; }
+.graph-edge.active { stroke: var(--accent); opacity: 1; }
+.graph-node { cursor: pointer; }
+.graph-node rect { fill: var(--panel-2); stroke: #2a3a55; stroke-width: 1.5; }
+.graph-node.user rect { fill: #161a2e; }
+.graph-node.host rect { fill: #10202a; }
+.graph-node.seed rect { stroke: #9ecbff; stroke-width: 2.5; }
+.graph-node.alerted rect { stroke: var(--danger); stroke-width: 2.5; }
+.graph-node.alerted.low rect, .graph-node.alerted.info rect { stroke: #e0b04a; }
+.graph-node.selected rect { stroke: var(--accent); stroke-width: 3; }
+.graph-node:focus-visible { outline: none; }
+.graph-node:focus-visible rect { stroke: #9ecbff; stroke-width: 3; }
+.graph-kind { font-size: 10px; fill: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.graph-label { font-size: 12px; fill: #e7edf7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.graph-alerts { font-size: 11px; fill: var(--danger); font-weight: 600; }
+@media (max-width: 900px) { .graph-split { grid-template-columns: 1fr; } }

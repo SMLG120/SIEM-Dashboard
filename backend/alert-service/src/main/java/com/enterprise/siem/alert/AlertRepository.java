@@ -326,6 +326,40 @@ public class AlertRepository {
         return new Timeline(alerts, history, truncated);
     }
 
+    /**
+     * Attack graph overlay (Phase 5): alert count, highest severity and last alert per IP and per user in
+     * [from, to). One grouped query per kind, on the (column, created_at) indexes.
+     */
+    public List<EntityAlerts> entityAlerts(Collection<String> ips, Collection<String> users, Instant from, Instant to) {
+        List<EntityAlerts> out = new ArrayList<>();
+        if (!ips.isEmpty()) {
+            out.addAll(entityAlerts("ip", "source_ip", ips, from, to));
+        }
+        if (!users.isEmpty()) {
+            out.addAll(entityAlerts("user", "user_name", users, from, to));
+        }
+        return out;
+    }
+
+    private List<EntityAlerts> entityAlerts(String kind, String column, Collection<String> values, Instant from, Instant to) {
+        // column is one of two constants above, never request input.
+        return jdbc.sql("SELECT " + column + " AS value, COUNT(*) AS alerts, MAX(" + SEVERITY_RANK + ") AS max_rank,"
+                        + " MAX(created_at) AS last_alert FROM siem_alert WHERE " + column + " IN (:values)"
+                        + " AND created_at >= :from AND created_at < :to GROUP BY " + column)
+                .param("values", values)
+                .param("from", Timestamp.from(from))
+                .param("to", Timestamp.from(to))
+                .query((rs, n) -> new EntityAlerts(kind, rs.getString("value"), rs.getLong("alerts"),
+                        SEVERITY_BY_RANK.get(rs.getInt("max_rank")), rs.getTimestamp("last_alert").toInstant()))
+                .list();
+    }
+
+    private static final Map<Integer, EventSeverity> SEVERITY_BY_RANK = Map.of(
+            5, EventSeverity.CRITICAL, 4, EventSeverity.HIGH, 3, EventSeverity.MEDIUM, 2, EventSeverity.LOW, 1, EventSeverity.INFO);
+
+    public record EntityAlerts(String kind, String value, long alerts, EventSeverity maxSeverity, Instant lastAlert) {
+    }
+
     public record Timeline(List<AlertDetail> alerts, List<AlertHistoryEntry> history, boolean truncated) {
     }
 
