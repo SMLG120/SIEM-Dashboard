@@ -354,6 +354,18 @@ public class AlertRepository {
                 .list();
     }
 
+    /** Geo map (Phase 5): the source IPs with the most alerts since {@code since}. */
+    public List<EntityAlerts> topSources(Instant since, int limit) {
+        return jdbc.sql("SELECT source_ip AS value, COUNT(*) AS alerts, MAX(" + SEVERITY_RANK + ") AS max_rank,"
+                        + " MAX(created_at) AS last_alert FROM siem_alert WHERE source_ip IS NOT NULL AND source_ip <> ''"
+                        + " AND created_at >= :since GROUP BY source_ip ORDER BY alerts DESC, last_alert DESC LIMIT :limit")
+                .param("since", Timestamp.from(since))
+                .param("limit", limit)
+                .query((rs, n) -> new EntityAlerts("ip", rs.getString("value"), rs.getLong("alerts"),
+                        SEVERITY_BY_RANK.get(rs.getInt("max_rank")), rs.getTimestamp("last_alert").toInstant()))
+                .list();
+    }
+
     private static final Map<Integer, EventSeverity> SEVERITY_BY_RANK = Map.of(
             5, EventSeverity.CRITICAL, 4, EventSeverity.HIGH, 3, EventSeverity.MEDIUM, 2, EventSeverity.LOW, 1, EventSeverity.INFO);
 

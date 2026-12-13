@@ -20,6 +20,7 @@ import {
   type ReplayResult,
   type EventGraph,
   type EntityAlerts,
+  type GeoResult,
   type Sighting,
   type CreateIncidentInput,
   type DetectionRule,
@@ -129,6 +130,27 @@ export function useAttackGraph(query?: GraphQuery) {
     }
   });
   return { graph, alerts };
+}
+
+/** Top alert source IPs, then their locations in one lookup. */
+export function useAlertGeo(days: number) {
+  const sources = useQuery({
+    queryKey: ["alert-sources", days],
+    queryFn: () => apiGet<EntityAlerts[]>(`/api/alerts/sources?days=${days}&limit=200`),
+    refetchInterval: 60_000
+  });
+  const ips = (sources.data ?? []).map((s) => s.value);
+  const geo = useQuery({
+    queryKey: ["geo", ips],
+    enabled: ips.length > 0,
+    staleTime: 10 * 60_000,
+    queryFn: () => {
+      const q = new URLSearchParams();
+      ips.forEach((ip) => q.append("ip", ip));
+      return apiGet<GeoResult>(`/api/threat-intel/geo?${q}`);
+    }
+  });
+  return { sources, geo };
 }
 
 export function useMitreCoverage() {

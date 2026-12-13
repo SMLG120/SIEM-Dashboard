@@ -224,6 +224,23 @@ export type GraphEdge = {
 export type EventGraph = { nodes: GraphNode[]; edges: GraphEdge[]; truncated: boolean };
 export type EntityAlerts = { kind: "ip" | "user"; value: string; alerts: number; maxSeverity: EventSeverity; lastAlert: string };
 
+/** Geo map: GET /api/threat-intel/geo. */
+export type GeoStatus = "LOCATED" | "NOT_FOUND" | "INTERNAL" | "UNAVAILABLE" | "INVALID";
+export type GeoLocation = {
+  ip: string;
+  status: GeoStatus;
+  countryCode?: string;
+  country?: string;
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+  accuracyRadiusKm?: number;
+};
+export type GeoResult = {
+  database: { available: boolean; edition?: string; buildDate?: string; attribution?: string };
+  results: GeoLocation[];
+};
+
 /** Rule playground replay (POST /api/rules/replay). */
 export type ReplayFired = { alert: SiemAlert; firedAt: string; triggerEventId: string };
 export type ReplayResult = {

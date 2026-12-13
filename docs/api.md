@@ -74,6 +74,7 @@ Roles: reads for `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`, `VIEWER`; status tr
 - `GET /api/alerts/summary` — `{ total, byStatus, openBySeverity, topRules }` from the database.
 - `GET /api/alerts/timeline?ip=|user=&from=&to=&limit=200` — forensic timeline: alerts whose source IP or user matches (either, if both are given) in `[from, to)`, newest first, plus the workflow history of those alerts. `from` is required; `to` defaults to now; window at most 90 days; `limit` 1–500. Returns `{ alerts, history, truncated }`, where `truncated` means more alerts exist than `limit`.
 - `GET /api/alerts/entities?ip=&user=&from=&to=` — alert overlay for the attack graph: for up to 150 IPs and users (repeatable), `[{ kind, value, alerts, maxSeverity, lastAlert }]` within at most 30 days. Entities without alerts are omitted.
+- `GET /api/alerts/sources?days=7&limit=200` — geo map: the source IPs with the most alerts in the last `days` (1–90), at most `limit` (1–200): `[{ kind: "ip", value, alerts, maxSeverity, lastAlert }]`.
 - `GET /api/alerts/mitre?days=30` — alerts per ATT&CK technique over the last `days` (1–365; otherwise `400`): `[{ techniqueId, tactic, alerts, lastSeen }]`, most alerts first.
 - `GET /api/alerts/{id}/history` — append-only workflow history (`action`, `fromStatus`, `toStatus`, `actor`, `detail`, `occurredAt`).
 - `GET /api/alerts/{id}` — a single alert.
@@ -120,6 +121,7 @@ Roles: reads for all four roles; writes for `ADMIN`, `SOC_MANAGER`. No external 
 - `DELETE /api/threat-intel/indicators/{id}` — deactivates (history is kept); `204`.
 - `GET /api/threat-intel/sightings?indicatorId=&limit=` — events whose `sourceIp`, `destinationIp`, or attributes `fileHash`, `sha256`, `sha1`, `md5`, `domain`, `dnsQuery`, `host` equal an active indicator.
 - `GET /api/threat-intel/lookup?value=` — active indicators matching a value.
+- `GET /api/threat-intel/geo?ip=…` — locations of 1–200 IPs (repeat `ip`) from the optional MaxMind GeoLite2 City database: `{ database: { available, edition, buildDate, attribution }, results: [{ ip, status, countryCode, country, city, latitude, longitude, accuracyRadiusKm }] }`. `status`: `LOCATED`, `NOT_FOUND`, `INTERNAL` (private, loopback, link-local, CGNAT, ULA: never looked up), `UNAVAILABLE` (no database installed) or `INVALID` (not a literal IP; hostnames are never resolved).
 
 ## Audit
 

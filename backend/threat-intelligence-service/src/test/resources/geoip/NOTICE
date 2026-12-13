@@ -1,0 +1,4 @@
+GeoIP2-City-Test.mmdb is MaxMind's public test database (fictional data), from
+https://github.com/maxmind/MaxMind-DB/tree/main/test-data
+Copyright (c) 2013 - 2026 MaxMind, Inc. Licensed under the Apache License 2.0 or the MIT License.
+It is used only by the tests; it is not GeoLite2 data and has no real-world accuracy.

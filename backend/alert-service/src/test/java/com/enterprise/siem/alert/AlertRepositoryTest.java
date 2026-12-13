@@ -165,6 +165,20 @@ class AlertRepositoryTest {
         assertEquals(2, rows.stream().filter(r -> r.kind().equals("user")).findFirst().orElseThrow().alerts());
     }
 
+    @Test
+    void topSourcesRankIpsByAlertCountSinceTheCutoff() {
+        Instant base = Instant.parse("2099-11-01T00:00:00Z");
+        insertWithMitre("TS-1", base.plusSeconds(1), List.of());
+        insertWithMitre("TS-2", base.plusSeconds(2), List.of());
+        insertWithMitre("TS-OLD", base.minusSeconds(5), List.of());
+
+        var top = repository.topSources(base, 5);
+        assertEquals(1, top.size(), "only alerts since the cutoff, one row per IP");
+        assertEquals("1.2.3.4", top.getFirst().value());
+        assertEquals(2, top.getFirst().alerts());
+        assertEquals(1, repository.topSources(base, 1).size());
+    }
+
     private void insertWithMitre(String id, Instant at, List<com.enterprise.siem.common.model.MitreTechnique> mitre) {
         assertTrue(repository.insert(new SiemAlert(id, at, "SIEM-1008", "Brute", "d", EventSeverity.HIGH, "LOGIN_FAILURE",
                 "e-" + id, "1.2.3.4", "bob", AlertStatus.OPEN, 1, mitre, null, SiemAlert.CURRENT_SCHEMA_VERSION)));

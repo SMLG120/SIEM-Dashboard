@@ -148,6 +148,16 @@ public class AlertController {
         return repository.entityAlerts(ips, users, from, end);
     }
 
+    /** Geo map (Phase 5): the {@code limit} (1-200) source IPs with the most alerts in the last {@code days} (1-90). */
+    @GetMapping("/sources")
+    public List<AlertRepository.EntityAlerts> sources(@RequestParam(defaultValue = "7") int days,
+                                                      @RequestParam(defaultValue = "200") int limit) {
+        if (days < 1 || days > 90 || limit < 1 || limit > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days must be 1-90 and limit 1-200");
+        }
+        return repository.topSources(Instant.now().minus(java.time.Duration.ofDays(days)), limit);
+    }
+
     private static List<String> clean(List<String> values) {
         return values == null ? List.of() : values.stream().filter(v -> v != null && !v.isBlank()).map(String::trim).distinct().toList();
     }

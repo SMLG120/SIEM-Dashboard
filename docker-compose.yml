@@ -328,6 +328,9 @@ services:
       args:
         SERVICE_PATH: backend/threat-intelligence-service
         JAR_NAME: threat-intelligence-service
+    # Optional MaxMind GeoLite2 City database for the geo map (infrastructure/geoip/fetch-geolite2.sh).
+    volumes:
+      - ${SIEM_GEOIP_DIR:-./infrastructure/geoip/data}:/data/geoip:ro
     environment:
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k"
       SERVER_PORT: 8086

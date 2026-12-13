@@ -24,6 +24,7 @@ test.describe("Command Overview", () => {
       ["Detection Rules", "Detection Rules"],
       ["Timeline", "Forensic Timeline"],
       ["Attack Graph", "Attack Graph"],
+      ["Geo Map", "Geo Map"],
       ["ATT&CK Coverage", "ATT&CK Coverage"],
       ["Threat Intel", "Threat Intel"],
       ["Platform Health", "Platform Health"],
@@ -340,6 +341,78 @@ test.describe("Forensic timeline", () => {
     await page.goto("/timeline?ip=198.51.100.7");
     await page.getByRole("link", { name: "Brute force from single source" }).click();
     await expect(page.getByRole("dialog", { name: "Alert details" })).toBeVisible();
+  });
+});
+
+test.describe("Geo map", () => {
+  const t = "2026-12-13T10:00:00Z";
+  const sources = [
+    { kind: "ip", value: "81.2.69.142", alerts: 3, maxSeverity: "HIGH", lastAlert: t },
+    { kind: "ip", value: "81.2.69.143", alerts: 1, maxSeverity: "LOW", lastAlert: t },
+    { kind: "ip", value: "10.0.0.5", alerts: 2, maxSeverity: "MEDIUM", lastAlert: t },
+    { kind: "ip", value: "1.1.1.1", alerts: 1, maxSeverity: "LOW", lastAlert: t }
+  ];
+  const london = { status: "LOCATED", countryCode: "GB", country: "United Kingdom", city: "London", latitude: 51.5142, longitude: -0.0931, accuracyRadiusKm: 10 };
+
+  test("clusters located sources, lists the rest, and credits the data", async ({ page }) => {
+    await signInAs(page, ["VIEWER"]);
+    let geoQuery: URLSearchParams | undefined;
+    await mockApi(page, {
+      "GET /api/alerts/sources": (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(sources) }),
+      "GET /api/threat-intel/geo": (route, url) => {
+        geoQuery = url.searchParams;
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            database: { available: true, edition: "GeoLite2-City", buildDate: t, attribution: "This product includes GeoLite2 data created by MaxMind." },
+            results: [
+              { ip: "81.2.69.142", ...london },
+              { ip: "81.2.69.143", ...london },
+              { ip: "10.0.0.5", status: "INTERNAL" },
+              { ip: "1.1.1.1", status: "NOT_FOUND" }
+            ]
+          })
+        });
+      }
+    });
+    await page.goto("/map");
+    const marker = page.getByRole("button", { name: "London: 2 IPs, 4 alerts" });
+    await expect(marker).toBeVisible();
+    expect(geoQuery?.getAll("ip").sort()).toEqual(["1.1.1.1", "10.0.0.5", "81.2.69.142", "81.2.69.143"]);
+    await expect(page.getByLabel("Geo summary")).toContainText("1 countries");
+    await expect(page.getByText("GeoLite2 data created by MaxMind")).toBeVisible();
+
+    await marker.click();
+    const ips = page.getByLabel("IPs at this location");
+    await expect(ips).toContainText("81.2.69.142");
+    await expect(ips).toContainText("±10 km");
+    await expect(ips.getByRole("link", { name: "graph" }).first()).toHaveAttribute("href", /\/graph\?.*ip=81\.2\.69\.14/);
+
+    const rest = page.getByLabel("Not on the map");
+    await expect(rest).toContainText("10.0.0.5");
+    await expect(rest).toContainText("internal address");
+    await expect(rest).toContainText("1.1.1.1");
+    await expect(page.getByLabel("By country")).toContainText("GB United Kingdom · 2 IPs · 4 alerts");
+  });
+
+  test("without a database every public IP is unknown and the page says why", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    await mockApi(page, {
+      "GET /api/alerts/sources": (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(sources) }),
+      "GET /api/threat-intel/geo": (route) =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            database: { available: false },
+            results: sources.map((s) => ({ ip: s.value, status: s.value.startsWith("10.") ? "INTERNAL" : "UNAVAILABLE" }))
+          })
+        })
+    });
+    await page.goto("/map");
+    await expect(page.getByRole("status")).toContainText("No GeoIP database is installed");
+    await expect(page.locator(".geo-point")).toHaveCount(0);
+    await expect(page.getByLabel("Not on the map")).toContainText("location unknown (no database)");
+    await expect(page.getByLabel("Geo summary")).toContainText("no geo database installed");
   });
 });
 

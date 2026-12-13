@@ -1363,3 +1363,14 @@ code {
 .graph-label { font-size: 12px; fill: #e7edf7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .graph-alerts { font-size: 11px; fill: var(--danger); font-weight: 600; }
 @media (max-width: 900px) { .graph-split { grid-template-columns: 1fr; } }
+
+/* V3 Phase 5: geo map */
+.geo-map { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 6px; }
+.geo-sea { fill: #0a111c; }
+.geo-land { fill: #1a2638; stroke: #2a3a55; stroke-width: 0.15; }
+.geo-point { fill: rgba(255, 107, 122, 0.55); stroke: #ff6b7a; stroke-width: 0.3; cursor: pointer; }
+.geo-point.critical { fill: rgba(255, 70, 90, 0.75); }
+.geo-point.medium { fill: rgba(240, 160, 70, 0.6); stroke: #f0a046; }
+.geo-point.low, .geo-point.info { fill: rgba(224, 176, 74, 0.5); stroke: #e0b04a; }
+.geo-point.selected { stroke: var(--accent); stroke-width: 0.7; }
+.geo-point:focus-visible { outline: none; stroke: #9ecbff; stroke-width: 0.7; }

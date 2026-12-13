@@ -24,3 +24,7 @@ backups/
 
 # OpenTelemetry Java agent, downloaded by infrastructure/otel/fetch-agent.sh
 infrastructure/otel/agent/
+
+# GeoLite2 database (licensed per user; fetched by infrastructure/geoip/fetch-geolite2.sh)
+infrastructure/geoip/data/*.mmdb
+infrastructure/geoip/data/.*.partial

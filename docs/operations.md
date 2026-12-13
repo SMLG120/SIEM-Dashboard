@@ -92,6 +92,23 @@ SIEM_COMPOSE="..." infrastructure/backup/restore-test.sh            # newest bac
 - **No off-machine copy.** It was decided against for now, so losing the VM's disk loses the backups too.
 - **A failing backup raises no alert.** The result is only in the journal. Exposing "last successful backup" to Prometheus (e.g. a node_exporter textfile) would close this.
 
+## Geo map (V3 Phase 5)
+
+The Geo Map page places alert source IPs using MaxMind's free **GeoLite2 City** database. The database is optional. Without it the map shows every public IP as "location unknown" and says why; nothing else is affected.
+
+To install it:
+
+1. Create a free account at https://www.maxmind.com/en/geolite2/signup and a licence key under *Manage License Keys*.
+2. Put `MAXMIND_ACCOUNT_ID=…` and `MAXMIND_LICENSE_KEY=…` in `.env` (or export them).
+3. Run `infrastructure/geoip/fetch-geolite2.sh`. It verifies the SHA-256 and swaps the file in atomically. threat-intelligence-service rechecks the file at most once a minute and loads a new or changed database **without a restart** (verified: picked up 50 s after install).
+
+Details:
+
+- **Location:** the file is `infrastructure/geoip/data/GeoLite2-City.mmdb`, or `$SIEM_GEOIP_DIR`. It is mounted read-only into threat-intelligence-service only, and it is gitignored. `deploy.sh` protects it from the `rsync --delete`, so a deploy does not remove it. On the server, run the script in `/opt/siem`.
+- **Memory:** the database (~60 MB) is memory-mapped rather than loaded onto the heap.
+- **Licence obligations (GeoLite2 EULA):** the console shows the required attribution. MaxMind updates the data twice a week and requires outdated copies to be replaced within 30 days, so run the script at least weekly (a timer for it is not installed yet).
+- **Accuracy:** locations are approximate (each result has an accuracy radius). They show where an address is registered or routed, which proxies, VPNs and cloud egress hide. Internal addresses are never looked up.
+
 ## Performance tooling
 
 - **Slow queries:** `pg_stat_statements` is enabled. Top statements by total time:
