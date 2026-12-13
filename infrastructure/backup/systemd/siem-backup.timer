@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily SIEM PostgreSQL backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+# Run at the next boot if the host was off at 03:30.
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

@@ -19,7 +19,7 @@ An ADR records **one decision**: its context, the options considered and the tra
 | 008 | Reuse the outbox for audit-relevant events | Accepted (implemented) |
 | 009 | Hash-chained audit log | Accepted (implemented) |
 | 010 | Keep JSON events with a version field; no schema registry yet | Accepted (implemented) |
-| 011 | Correlation ID propagation now, OpenTelemetry later | Step 1 implemented (Phase 1); step 2 **Proposed** |
+| 011 | Correlation ID propagation now, OpenTelemetry later | Step 1 implemented (Phase 1); step 2 prototyped and measured, **production pending your decision** |
 | 012 | Measure before partitioning or sharding PostgreSQL | **Proposed** |
 | 013 | No multi-tenancy in V3 | **Proposed** |
 | 014 | Keep auth-service for now | **Proposed** |
@@ -210,6 +210,40 @@ Move the outbox table and relay into `common` and reuse it in alert-service and 
 **Step 2 (Phase 4):** add the OpenTelemetry Java agent and a collector.
 - Benefit: real cross-service traces.
 - Cost: about 300–500 MB more RAM for a collector and a trace store such as Tempo or Jaeger. That is affordable on A1, but it is a deliberate choice for you to approve.
+
+**Step 2 measured (2026-12-13, decision: measure first, production pending).**
+
+*Setup:*
+- Prototype in `infrastructure/otel/`: agent 2.34.0 in all 9 JVMs with unchanged flags and 448 MB limits. Collector 0.140.0, then Jaeger 1.76.0 in memory. Sampling 100% (worst case), traces only.
+- Method `infrastructure/otel/measure.sh`, on the verify stack, same machine as Phase 3:
+  - recreate the services;
+  - settle for 2 minutes;
+  - run the dashboard load at 20/s for 120 s.
+- One run each, so p99 differences are within noise. A first OTel run without the collector running was discarded.
+
+*Results:*
+
+| | Without | With OTel | Change |
+|---|---|---|---|
+| Memory, 9 JVMs idle | 2,507 MiB | 3,439 MiB | **+932 MiB** (+76 to +111 per JVM) |
+| Collector + Jaeger | — | 35 + 106 MiB | +141 MiB |
+| Busiest JVM under load (alert-service) | 408 of 448 MiB | **444 of 448 MiB (99%)** | Limits must rise |
+| Spring start time | 11–16 s | 14–22 s | +3–6 s per service (≈ +30%) |
+| CPU during the load, 9 JVMs | 95.7 s | 103.5 s | +8% |
+| Latency p50 / p95 | e.g. alerts 7.1 / 15.8 ms | 6.7 / 18.5 ms | p50 unchanged, p95 +1–3 ms |
+| Failed requests | 0 | 0 | — |
+
+**What the traces show:**
+- **Gateway → service** traces are complete.
+- **The transactional outbox breaks the chain.** The relay publishes later, in its own trace, so an event's downstream work (detection, alerts, incidents, threat intel: one 68-span trace) hangs off the relay batch, not off the request that sent the event.
+- **Noise:** ~75% of traces were empty outbox polls, JDBC polling, and dashboard reads of summaries.
+
+**Before production, if adopted:**
+1. Store `traceparent` in outbox rows and restore it in the relays, as Phase 1 did for the correlation ID.
+2. Turn off spans for scheduled polling, and sample about 10%.
+3. Raise the JVM memory limits by ~128 MB each: about **+1.2 GB of memory limits** in total, ≈ 5.1 of the Oracle host's 12 GB in use.
+
+**Recommendation:** affordable, but not yet worth it. The correlation ID already ties one request's logs together across services, including across the outbox, and the traces would need items 1–2 above before they are better than that. Revisit when a latency problem needs span-level timing.
 
 ## ADR-012 · Measure before partitioning or sharding (Proposed)
 

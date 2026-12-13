@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly SIEM backup restore drill
+
+[Timer]
+# Sunday, an hour after that day's backup.
+OnCalendar=Sun *-*-* 04:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

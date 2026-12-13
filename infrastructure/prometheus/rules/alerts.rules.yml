@@ -1,0 +1,110 @@
+# Alert rules (docs/v3/SLO.md). Severity: "page" = someone should look now; "ticket" = within a day.
+# Burn-rate alerts follow the multi-window pattern from the Google SRE workbook: a fast burn (14.4x the
+# allowed error rate over 1 h, confirmed over 5 m) spends 2% of a 30-day budget in an hour; a slow burn
+# (6x over 6 h, confirmed over 30 m) spends 5% in six hours. Both windows must agree, so a short spike
+# that is already over does not page.
+groups:
+  - name: siem-slo-alerts
+    rules:
+      - alert: SiemApiErrorBudgetFastBurn
+        expr: siem:api_error_ratio:rate1h > (14.4 * 0.005) and siem:api_error_ratio:rate5m > (14.4 * 0.005)
+        for: 2m
+        labels: { severity: page, slo: api-availability }
+        annotations:
+          summary: "API 5xx ratio {{ $value | humanizePercentage }} over 1 h (budget 0.5%)"
+          runbook: docs/v3/SLO.md#api-availability
+      - alert: SiemApiErrorBudgetSlowBurn
+        expr: siem:api_error_ratio:rate6h > (6 * 0.005) and siem:api_error_ratio:rate30m > (6 * 0.005)
+        for: 15m
+        labels: { severity: ticket, slo: api-availability }
+        annotations:
+          summary: "API 5xx ratio {{ $value | humanizePercentage }} over 6 h (budget 0.5%)"
+          runbook: docs/v3/SLO.md#api-availability
+      - alert: SiemApiLatencyBudgetBurn
+        expr: siem:api_slow_ratio:rate1h > (6 * 0.05) and siem:api_slow_ratio:rate5m > (6 * 0.05)
+        for: 10m
+        labels: { severity: ticket, slo: api-latency }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests slower than 500 ms over 1 h (budget 5%)"
+          runbook: docs/v3/SLO.md#api-latency
+      - alert: SiemDetectionLate
+        expr: siem:detection_late_ratio:rate1h > (6 * 0.01) and siem:detection_late_ratio:rate6h > 0.01
+        for: 10m
+        labels: { severity: page, slo: detection-freshness }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of alerts published more than 30 s after their event"
+          runbook: docs/v3/SLO.md#detection-freshness
+
+  - name: siem-component-alerts
+    rules:
+      - alert: SiemTargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.job }} has not answered Prometheus for 2 minutes"
+          runbook: docs/operations.md
+      - alert: SiemConsumerLagHigh
+        # After F10 every group drains 5,000 events in about a second; lag held for 10 minutes means stuck.
+        expr: siem:consumer_lag:sum_by_group > 5000
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Consumer group {{ $labels.group }} is {{ $value }} records behind for 10 minutes"
+          runbook: docs/v3/SLO.md#consumer-lag
+      - alert: SiemConsumerLagUnknown
+        # The lag gauges are only as fresh as their last successful check.
+        expr: time() - siem_kafka_consumer_lag_last_success_timestamp_seconds > 300
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.application }} has not measured consumer lag for 5 minutes"
+      - alert: SiemRecordsDeadLettered
+        # The counter for a topic only appears at its first dead letter, already at 1, and increase() needs
+        # an earlier sample, so it would miss that first one. The second half catches series that did not
+        # exist 15 minutes ago, but only if Prometheus was already scraping that service then: after a gap in
+        # Prometheus's own data (restart, host asleep) every old counter would otherwise look new and send
+        # stale tickets. Both cases were seen in the Phase 4 live check.
+        expr: |
+          increase(siem_kafka_dead_lettered_total[15m]) > 0
+            or (
+              (siem_kafka_dead_lettered_total unless siem_kafka_dead_lettered_total offset 15m)
+              and on (instance) (up offset 15m == 1)
+            )
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.application }} dead-lettered {{ $value | humanize }} record(s) from {{ $labels.topic }} in 15 m"
+          runbook: docs/operations.md
+      - alert: SiemOutboxStuck
+        # Alerts, incidents or audit entries committed in PostgreSQL but not reaching Kafka.
+        expr: siem_outbox_oldest_pending_seconds > 300
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.application }} has an outbox message waiting {{ $value | humanizeDuration }}"
+          runbook: docs/v3/SLO.md#outbox
+      - alert: SiemDatabasePoolExhausted
+        expr: hikaricp_connections_pending > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.application }} has requests waiting for a database connection for 5 minutes"
+      - alert: SiemDatabaseConnectionTimeouts
+        expr: increase(hikaricp_connections_timeout_total[10m]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.application }} failed to get a database connection in the last 10 minutes"
+      - alert: SiemJvmHeapHigh
+        expr: |
+          sum by (application) (jvm_memory_used_bytes{area="heap"})
+            / sum by (application) (jvm_memory_max_bytes{area="heap"} > 0) > 0.9
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.application }} heap at {{ $value | humanizePercentage }} for 10 minutes"
+      - alert: SiemSummaryCacheServingFallback
+        # The alert summary query is failing; dashboards show the last good value (ADR-016).
+        expr: increase(siem_cache_requests_total{result="fallback"}[10m]) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "Alert summary recomputation is failing; dashboards show a stale summary"

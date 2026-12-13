@@ -113,6 +113,9 @@ public class ConsumerLagMonitor implements SmartLifecycle {
                 }
             }
             if (groupIds.isEmpty()) {
+                // Nothing to measure (e.g. ingestion-service has no consumers) is a successful check, not a
+                // stale one: otherwise SiemConsumerLagUnknown would fire for such a service forever.
+                lastSuccessEpochSeconds.set(System.currentTimeMillis() / 1000);
                 return;
             }
             if (admin == null) {

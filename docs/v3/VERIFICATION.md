@@ -41,3 +41,36 @@ Fix: `factory.setLeaveGroupOnClose(true)` in `CorrelationTopology`. Measured on 
 | F8 | — | Measured in the benchmark (see AUDIT.md F8), not on this stack |
 
 **Not covered:** load through the full stack, the Oracle A1 host, WebFlux MDC in the gateway (its own log lines show `[]`; the one error log names the ID explicitly).
+
+# Phase 4 verification on the same stack
+
+**Date:** 2026-12-13 · **Code:** `feat/v3-phase4` · Same `siem-v3-verify` project, with Prometheus, Grafana, Alertmanager and Mailpit started. Alert e-mail pointed at Mailpit (`SIEM_SMTP_SMARTHOST=mailpit:1025`).
+
+| Check | How | Result |
+|---|---|---|
+| Rules load | Prometheus `/api/v1/rules` | 3 groups, 24 rules, all health `ok`; 9/9 targets up; ~5,100 series |
+| SLO inputs | Gateway traffic as an analyst (300 reads, 5 events, 3 requests to a stopped search-service) | `http_server_requests_seconds_bucket` present (224 series), gateway error and latency ratios computed, detection freshness p95 0.49 s from buckets |
+| Dashboards | Grafana API, plus every panel query run against Prometheus | 5 dashboards provisioned on datasource uid `Prometheus`; 0 query errors |
+| Dead letter → alert | Alert without `ruleId` written to `siem.alerts` | `siem_kafka_dead_lettered_total` = 1 in alert, incident and search; `SiemRecordsDeadLettered` firing for all three |
+| Page by e-mail | `docker compose stop auth-service`, then start | "[SIEM PAGE] SiemTargetDown · auth-service (firing)" in Mailpit after 161 s; "(resolved)" 5 min after restart |
+| Backup | `backup.sh` | 500 MB database (1.2 M rows) → 35 MB in 4–7 s |
+| Restore drill | `restore-test.sh` | Restored in 15 s; 19 tables and 1,210,235 rows identical to live; 21 migrations successful; audit tables identical by content digest |
+| Drill catches damage | Bytes overwritten in a dump; then the same with checksums regenerated | Fails at checksums; then fails at `pg_restore` ("incorrect data check") |
+| Retention | Decoy directories older than 14 days | Only the script's own expired backup and stale `.partial` were deleted |
+| Timers | `systemd-analyze verify` on Ubuntu 24.04 | Units valid; next runs 03:30 UTC daily, Sunday 04:30 UTC |
+
+**Found and fixed during this check:**
+- **The dead-letter alert missed the first dead letter of a topic.** The counter appears already at 1, and `increase()` needs an earlier sample.
+- **The fix then sent stale tickets after a gap in Prometheus's data** (the host was asleep). The rule now also requires that the target was already being scraped 15 minutes earlier.
+- **ingestion-service's lag check never reported success:** it has no consumer groups, which now counts as a successful check.
+- **The quantile series disappeared** once the detection timer had buckets. The buckets moved to a separate timer.
+- **Restore drill:** it raced the Postgres image's temporary init server (roles silently missing) and ignored a checksum failure under `set -e`.
+
+**OpenTelemetry prototype (ADR-011):**
+- Measured with and without the agent on this stack; results are in ADR-011.
+- Afterwards the 9 services were recreated without the agent, and the collector and Jaeger removed (agent absent from `JAVA_TOOL_OPTIONS`, 15/15 healthy).
+
+**Not covered:**
+- Delivery through a real SMTP provider.
+- The timers running on the Oracle host. That needs the one-time `enable-linger` step and a deploy.
+- A full restore into the live stack. The drill restores beside it, never over it.

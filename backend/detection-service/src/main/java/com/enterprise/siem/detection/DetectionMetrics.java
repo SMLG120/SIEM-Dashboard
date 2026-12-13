@@ -19,6 +19,7 @@ public class DetectionMetrics {
     private final Counter eventsEvaluated;
     private final Counter alertsGenerated;
     private final Timer detectionLatency;
+    private final Timer detectionFreshness;
     private final Map<String, AtomicLong> alertsByRule = new ConcurrentHashMap<>();
 
     public DetectionMetrics(MeterRegistry meterRegistry) {
@@ -31,6 +32,16 @@ public class DetectionMetrics {
         this.detectionLatency = Timer.builder("siem_detection_latency")
                 .description("Time from event timestamp to alert publication")
                 .publishPercentiles(0.5, 0.95, 0.99)
+                .register(meterRegistry);
+        // Same measurement with fixed buckets, for Prometheus: the 30 s SLO and dashboard percentiles
+        // (docs/v3/SLO.md). A separate timer so siem_detection_latency keeps its shape: buckets would turn it
+        // into a histogram and drop its quantile series (seen in the Phase 4 check). Note the in-process
+        // percentiles above decay over ~2 minutes, so detectionLatencyP95Ms reads 0 when no alert is recent.
+        this.detectionFreshness = Timer.builder("siem_detection_freshness")
+                .description("Time from event timestamp to alert publication, bucketed for SLOs")
+                .serviceLevelObjectives(Duration.ofMillis(250), Duration.ofMillis(500), Duration.ofSeconds(1),
+                        Duration.ofMillis(2500), Duration.ofSeconds(5), Duration.ofSeconds(10), Duration.ofSeconds(30),
+                        Duration.ofMinutes(1), Duration.ofMinutes(5))
                 .register(meterRegistry);
     }
 
@@ -47,6 +58,7 @@ public class DetectionMetrics {
             Duration latency = Duration.between(trigger.timestamp(), Instant.now());
             if (!latency.isNegative()) {
                 detectionLatency.record(latency);
+                detectionFreshness.record(latency);
             }
         }
     }

@@ -119,6 +119,10 @@ services:
     restart: unless-stopped
     ports: !reset []
 
+  alertmanager:
+    restart: unless-stopped
+    ports: !reset []
+
   grafana:
     restart: unless-stopped
     # Only via SSH tunnel: ssh -L 13000:localhost:13000 siem@<ip>

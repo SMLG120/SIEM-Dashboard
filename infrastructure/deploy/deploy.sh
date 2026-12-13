@@ -53,4 +53,17 @@ ssh "${REMOTE}" "cd /opt/siem && for i in \$(seq 1 30); do ${COMPOSE} exec -T po
   ${COMPOSE} exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' \
   < infrastructure/postgres/enable-query-stats.sql || echo 'warning: could not enable pg_stat_statements' >&2"
 
+echo ">>> Backup timers (daily backup 03:30 UTC, weekly restore drill; docs/operations.md \"Backups\")"
+# systemd user units of the deploy user. Never fails the deploy: without lingering (a one-time root step,
+# done by the bootstrap scripts) the timers would not run unattended, so say how to enable it instead.
+ssh "${REMOTE}" "cd /opt/siem && printf 'SIEM_COMPOSE=%s\nSIEM_BACKUP_DIR=/var/backups/siem\n' '${COMPOSE}' > .backup.env && \
+  if [ \"\$(loginctl show-user \"\$USER\" -p Linger --value 2>/dev/null)\" != yes ] || [ ! -w /var/backups/siem ]; then \
+    echo 'warning: backup timers not installed. Once, as an admin: sudo loginctl enable-linger siem && sudo install -d -o siem -g siem -m 700 /var/backups/siem' >&2; \
+  else \
+    export XDG_RUNTIME_DIR=/run/user/\$(id -u); mkdir -p ~/.config/systemd/user && \
+    cp infrastructure/backup/systemd/siem-* ~/.config/systemd/user/ && systemctl --user daemon-reload && \
+    systemctl --user enable --now siem-backup.timer siem-restore-drill.timer >/dev/null && \
+    systemctl --user list-timers 'siem-*' --no-pager | head -3 || echo 'warning: could not enable the backup timers' >&2; \
+  fi"
+
 echo ">>> Done: https://${HOST} at ${SHA:0:12}  (demo login: demo / ${DEMO_PASSWORD})"

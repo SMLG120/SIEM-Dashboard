@@ -39,6 +39,59 @@ APIs read straight from PostgreSQL, so lists survive restarts. Detection's corre
 - `http://localhost:18088` opens Keycloak; PostgreSQL, Redis, Kafka, and OpenSearch report healthy.
 - Injected rows survive restarts: `docker exec -it siem_dashboard-postgres-1 psql -U siem_app -d siem -c "SELECT COUNT(*) FROM siem_event"` matches the number of ingested events.
 
+## Backups (V3 Phase 4)
+
+**What is backed up:**
+- Every PostgreSQL application database, plus roles. That is `siem`, and in production also `keycloak` (realm, users, sessions).
+- PostgreSQL is the system of record: alerts, incidents, the hash-chained audit log, stored events, threat indicators, and every outbox holding messages not yet sent to Kafka.
+
+**What is not backed up, and what losing it means:**
+- **Kafka.** Messages already consumed are in PostgreSQL. Alert, incident and audit messages not yet published are safe in the outboxes. Events accepted but not yet consumed by detection would be lost. Ingestion writes events to `siem_event` first, but there is no tool yet to replay them into Kafka.
+- **OpenSearch.** It is a search copy of events and alerts, so nothing is lost for good. But there is no reindex tool yet: after losing the volume, search covers only new data until one is written.
+- **Prometheus and Grafana data.** Metrics history only; dashboards are provisioned from the repository.
+
+**Take a backup** (repository root, on the host):
+```bash
+SIEM_COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.oracle.yml" \
+SIEM_BACKUP_DIR=/var/backups/siem infrastructure/backup/backup.sh
+```
+- **What it writes:** `siem-pg-<UTC time>/` holding the dumps, the roles, a manifest and SHA-256 sums. A backup appears only once complete.
+- **Retention:** it deletes its own backups older than `SIEM_BACKUP_KEEP_DAYS` (14). It never touches other files in that directory.
+- **Sensitivity:** the files hold all SIEM data and password hashes. The directory is private to the user who ran it. Keep it off the Docker volume, and ideally copy it off the machine.
+
+**Prove it restores** (run after every change to the schema, and regularly):
+```bash
+SIEM_COMPOSE="..." infrastructure/backup/restore-test.sh            # newest backup in SIEM_BACKUP_DIR
+```
+- **Where it restores:** into a throwaway container with no network. It never touches the running stack.
+- **What it checks:** checksums, roles, every database, Flyway history, and row counts against live. The audit tables are also compared by content.
+- **It must fail on damage, and does:** a damaged file or archive fails the drill.
+- **Measured on the verify stack:** a 500 MB database (1.2 M rows) backs up in 6–7 s to 35 MB and restores in 15 s.
+
+**Real restore after losing the database** (deliberate and destructive; read twice):
+1. Stop the Spring services so nothing writes: `docker compose stop` (everything except `postgres`).
+2. Restore into the running `postgres` container. For each database in the backup's `MANIFEST`:
+   - recreate it empty (`dropdb` / `createdb` as `$POSTGRES_USER`);
+   - then `pg_restore -d <db> --exit-on-error < <db>.dump`.
+   - On a fresh volume, load `globals.sql` first.
+3. Start the stack. Flyway sees the restored history and applies only newer migrations.
+4. Check `GET /api/audit/verify`: the chain should be valid.
+
+**Schedule (servers deployed with `deploy.sh`):**
+- **Timers:** systemd user timers of the `siem` user run `backup.sh` daily at 03:30 UTC into `/var/backups/siem` (14 days kept). They run the restore drill every Sunday at 04:30 UTC.
+- **Installation:** `deploy.sh` installs and enables them on every deploy.
+- **New servers:** the bootstrap scripts prepare them (lingering, so timers run without a login, and the backup directory).
+- **Servers bootstrapped before Phase 4 (the current Oracle host)** need this once:
+  `ssh ubuntu@<ip> 'sudo loginctl enable-linger siem && sudo install -d -o siem -g siem -m 700 /var/backups/siem'`. The next deploy then enables the timers. Until then, `deploy.sh` prints this command as a warning.
+- **Check on the host:**
+  - `systemctl --user list-timers 'siem-*'`
+  - `journalctl --user -u siem-backup -u siem-restore-drill -n 50` (as `siem`)
+  - `ls /var/backups/siem`
+
+**Gaps:**
+- **No off-machine copy.** It was decided against for now, so losing the VM's disk loses the backups too.
+- **A failing backup raises no alert.** The result is only in the journal. Exposing "last successful backup" to Prometheus (e.g. a node_exporter textfile) would close this.
+
 ## Performance tooling
 
 - **Slow queries:** `pg_stat_statements` is enabled. Top statements by total time:

@@ -18,3 +18,9 @@ playwright-report/
 # Local reference material saved from the browser (kept outside the repo). Root only:
 # frontend/*/public/ is unaffected.
 /public/
+
+# PostgreSQL backups (infrastructure/backup/backup.sh): contain data and password hashes
+backups/
+
+# OpenTelemetry Java agent, downloaded by infrastructure/otel/fetch-agent.sh
+infrastructure/otel/agent/

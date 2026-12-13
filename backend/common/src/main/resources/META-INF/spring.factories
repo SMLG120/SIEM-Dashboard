@@ -1,2 +1,3 @@
 org.springframework.boot.EnvironmentPostProcessor=\
-  com.enterprise.siem.common.correlation.SiemLoggingDefaults
+  com.enterprise.siem.common.correlation.SiemLoggingDefaults,\
+  com.enterprise.siem.common.metrics.SiemMetricsDefaults

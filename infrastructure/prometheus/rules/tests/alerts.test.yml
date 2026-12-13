@@ -1,0 +1,125 @@
+# promtool unit tests for the alert rules: infrastructure/prometheus/check.sh
+rule_files:
+  - ../slo.rules.yml
+  - ../alerts.rules.yml
+evaluation_interval: 30s
+tests:
+  - name: a service that stops answering pages after 2 minutes, not before
+    interval: 30s
+    input_series:
+      - series: 'up{job="alert-service",application="alert-service"}'
+        values: '1 1 0 0 0 0 0 0'
+    alert_rule_test:
+      - { eval_time: 2m, alertname: SiemTargetDown, exp_alerts: [] }
+      - eval_time: 3m30s
+        alertname: SiemTargetDown
+        exp_alerts:
+          - exp_labels: { severity: page, job: alert-service, application: alert-service }
+            exp_annotations: { summary: "alert-service has not answered Prometheus for 2 minutes", runbook: docs/operations.md }
+
+  - name: 10% of API requests failing for an hour is a fast burn; health checks do not count
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{application="api-gateway",uri="/api/alerts",status="200"}'
+        values: '0+90x70'
+      - series: 'http_server_requests_seconds_count{application="api-gateway",uri="/api/alerts",status="503"}'
+        values: '0+10x70'
+      - series: 'http_server_requests_seconds_count{application="api-gateway",uri="/actuator/health",status="200"}'
+        values: '0+100000x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: SiemApiErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page, slo: api-availability }
+            exp_annotations: { summary: "API 5xx ratio 10% over 1 h (budget 0.5%)", runbook: docs/v3/SLO.md#api-availability }
+
+  - name: errors within budget do not alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{application="api-gateway",uri="/api/alerts",status="200"}'
+        values: '0+999x70'
+      - series: 'http_server_requests_seconds_count{application="api-gateway",uri="/api/alerts",status="500"}'
+        values: '0+1x70'
+    alert_rule_test:
+      - { eval_time: 65m, alertname: SiemApiErrorBudgetFastBurn, exp_alerts: [] }
+      - { eval_time: 65m, alertname: SiemApiErrorBudgetSlowBurn, exp_alerts: [] }
+
+  - name: a stuck outbox pages, a draining one does not
+    interval: 1m
+    input_series:
+      - series: 'siem_outbox_oldest_pending_seconds{application="alert-service"}'
+        values: '0+60x15'
+      - series: 'siem_outbox_oldest_pending_seconds{application="incident-service"}'
+        values: '0 2 0 1 0 3 0 0 2 0 0 1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SiemOutboxStuck
+        exp_alerts:
+          - exp_labels: { severity: page, application: alert-service }
+            exp_annotations: { summary: "alert-service has an outbox message waiting 12m 0s", runbook: docs/v3/SLO.md#outbox }
+
+  - name: any dead-lettered record raises a ticket
+    interval: 1m
+    input_series:
+      - series: 'siem_kafka_dead_lettered_total{application="search-service",topic="siem.events"}'
+        values: '0 0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SiemRecordsDeadLettered
+        exp_alerts:
+          - exp_labels: { severity: ticket, application: search-service, topic: siem.events }
+            exp_annotations: { summary: "search-service dead-lettered 1 record(s) from siem.events in 15 m", runbook: docs/operations.md }
+
+  - name: the very first dead letter (a counter born at 1) also raises a ticket
+    interval: 1m
+    input_series:
+      - series: 'up{job="alert-service",application="alert-service",instance="alert-service:8084"}'
+        values: '1x40'
+      - series: 'siem_kafka_dead_lettered_total{application="alert-service",instance="alert-service:8084",topic="siem.alerts"}'
+        values: '_x17 1x22'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SiemRecordsDeadLettered
+        exp_alerts:
+          - exp_labels: { severity: ticket, application: alert-service, instance: alert-service:8084, topic: siem.alerts }
+            exp_annotations: { summary: "alert-service dead-lettered 1 record(s) from siem.alerts in 15 m", runbook: docs/operations.md }
+      - { eval_time: 38m, alertname: SiemRecordsDeadLettered, exp_alerts: [] }
+
+  - name: old dead letters do not re-alert after a gap in Prometheus's own data
+    interval: 1m
+    input_series:
+      # Prometheus (or the host) was down for the first 20 minutes; the counter was already at 3.
+      - series: 'up{job="alert-service",application="alert-service",instance="alert-service:8084"}'
+        values: '_x20 1x10'
+      - series: 'siem_kafka_dead_lettered_total{application="alert-service",instance="alert-service:8084",topic="siem.alerts"}'
+        values: '_x20 3x10'
+    alert_rule_test:
+      - { eval_time: 25m, alertname: SiemRecordsDeadLettered, exp_alerts: [] }
+
+  - name: lag held above 5000 for 10 minutes pages; a burst that drains does not
+    interval: 1m
+    input_series:
+      - series: 'siem_kafka_consumer_lag{group="search-service-events",topic="siem.events",partition="0"}'
+        values: '6000x15'
+      - series: 'siem_kafka_consumer_lag{group="detection-service",topic="siem.events",partition="0"}'
+        values: '9000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SiemConsumerLagHigh
+        exp_alerts:
+          - exp_labels: { severity: page, group: search-service-events }
+            exp_annotations: { summary: "Consumer group search-service-events is 6000 records behind for 10 minutes", runbook: docs/v3/SLO.md#consumer-lag }
+
+  - name: alerts published more than 30 s late page once they exceed the budget
+    interval: 1m
+    input_series:
+      - series: 'siem_detection_freshness_seconds_bucket{le="30.0"}'
+        values: '0+8x400'
+      - series: 'siem_detection_freshness_seconds_count'
+        values: '0+10x400'
+    alert_rule_test:
+      - eval_time: 6h30m
+        alertname: SiemDetectionLate
+        exp_alerts:
+          - exp_labels: { severity: page, slo: detection-freshness }
+            exp_annotations: { summary: "20% of alerts published more than 30 s after their event", runbook: docs/v3/SLO.md#detection-freshness }
