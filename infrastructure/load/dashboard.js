@@ -4,7 +4,9 @@
 //
 // SCENARIO=dashboard  RATE refreshes/s of one dashboard tab (5 parallel GETs, as hooks.ts every 10 s;
 //                     RATE 5 ≈ 50 open tabs) for DURATION.
-// SCENARIO=paging     alert-search pages 0, 100, 1000 and 3000 (size 50), ITERATIONS times each in turn.
+// SCENARIO=paging     alert-search pages 0, 100, 1000 and 3000 (size 50), ITERATIONS times each in turn, two
+//                     ways: by page number (OFFSET) and by cursor (keyset, F9). setup() fetches each depth's
+//                     cursor once, outside the timed requests.
 import http from 'k6/http';
 import { check } from 'k6';
 
@@ -24,7 +26,18 @@ const PAGES = [0, 100, 1000, 3000];
 // the point is the numbers, not a pass/fail gate.
 const thresholds = { http_req_failed: ['rate<0.01'] };
 (scenario === 'dashboard' ? DASHBOARD : PAGES.map((p) => `search_page_${p}`))
+  .concat(scenario === 'dashboard' ? [] : PAGES.map((p) => `cursor_page_${p}`))
   .forEach((e) => { thresholds[`http_req_duration{endpoint:${e}}`] = ['p(95)<60000']; });
+
+export function setup() {
+  if (scenario === 'dashboard') return {};
+  const cursors = {};
+  for (const page of PAGES.filter((p) => p > 0)) {
+    const r = http.get(`${ALERT}/api/alerts/search?page=${page - 1}&size=50`, params('setup'));
+    cursors[page] = r.json('nextCursor');
+  }
+  return { cursors };
+}
 
 export const options = {
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max', 'count'],
@@ -35,7 +48,7 @@ export const options = {
     : { paging: { executor: 'per-vu-iterations', vus: 1, iterations: Number(__ENV.ITERATIONS || 20) } },
 };
 
-export default function () {
+export default function (data) {
   if (scenario === 'dashboard') {
     const responses = http.batch([
       ['GET', `${ALERT}/api/alerts`, null, params('alerts')],
@@ -49,6 +62,10 @@ export default function () {
     for (const page of PAGES) {
       const r = http.get(`${ALERT}/api/alerts/search?page=${page}&size=50`, params(`search_page_${page}`));
       check(r, { 'status 200': (x) => x.status === 200 });
+      const c = data.cursors[page];
+      const k = http.get(`${ALERT}/api/alerts/search?size=50${c ? `&cursor=${encodeURIComponent(c)}` : ''}`,
+        params(`cursor_page_${page}`));
+      check(k, { 'status 200': (x) => x.status === 200 });
     }
   }
 }

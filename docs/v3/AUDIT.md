@@ -178,13 +178,19 @@ Each finding states:
 
   About 7 ms per message before: one broker round-trip plus the producer's `linger.ms` (5 ms by default in Kafka clients 4.x), paid one message at a time. These are local-broker numbers; on a real network the old design loses more, because it pays the extra latency per message instead of per batch. Not measured: the Oracle A1 host, a multi-broker cluster.
 
-#### F9 · Alert list uses OFFSET pagination and COUNT(*) (Size S, Now)
+#### F9 · Alert list uses OFFSET pagination and COUNT(*) (Size S, Now) · **Fixed (Phase 3)**
 - **Exists:** `AlertRepository.java:197-202` runs `COUNT(*)` and then `LIMIT … OFFSET …`. Events already use keyset (cursor) pagination (`EventRepository.java:101`), and audit and incidents use plain `LIMIT`.
 - **Why it matters:** `OFFSET 10000` makes PostgreSQL read and discard 10,000 rows. A keyset query (`WHERE (created_at, id) < (:t, :id)`) jumps straight to the page using the index, so its cost stays the same on any page.
 - **Fix:**
   - Use keyset pagination on alerts, incidents and audit.
   - Make `total` optional or estimated.
   - Keep `page` working for old clients as a backward-compatible fallback.
+- **Outcome:**
+  - `GET /api/alerts/search?cursor=` pages by keyset for both sort orders, using new indexes `(created_at DESC, id DESC)` and a severity-rank expression index (V5). `?page=` still works.
+  - `total` is exact up to 10,000, with `totalExact`. The legacy list no longer counts at all.
+  - The dashboard's Previous/Next uses cursors.
+  - Measured (docs/v3/PERFORMANCE.md): page 3000 is 138.8 ms p50 by OFFSET before, 3.3 ms by cursor after, and every depth costs about the same.
+  - Incidents and audit were left as they are: they never used OFFSET (plain `LIMIT`, newest first), so they had no deep-page cost to remove. `KeysetCursor` in `common` is ready if they get paging.
 
 #### F10 · OpenSearch writes one document per HTTP request into one ever-growing index (Size M, Now)
 - **Exists:** `OpenSearchSearchIndex.java:86` sends `PUT /{index}/_doc/{id}` for each record. There is one index per type, with no index template, rollover or retention.

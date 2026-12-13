@@ -224,6 +224,8 @@ export type AlertFilters = {
   assignedTo?: string;
   sort: "created" | "severity";
   page: number;
+  /** Keyset cursor of this page (from the previous page's `nextCursor`); absent on the first page. */
+  cursor?: string;
   size: number;
 };
 
@@ -235,7 +237,7 @@ export function alertSearchPath(f: AlertFilters) {
   if (f.sourceIp) params.set("sourceIp", f.sourceIp);
   if (f.assignedTo) params.set("assignedTo", f.assignedTo);
   params.set("sort", f.sort);
-  params.set("page", String(f.page));
+  if (f.cursor) params.set("cursor", f.cursor);
   params.set("size", String(f.size));
   return `/api/alerts/search?${params.toString()}`;
 }

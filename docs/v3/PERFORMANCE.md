@@ -58,3 +58,30 @@ All requests succeeded (0% errors). At 40/s alert-service saturates: requests qu
 - The connection pool (10) never ran out: 0 pending, 0 timeouts.
 
 **Not covered:** writes under load, the gateway path, the Oracle A1 host, more than one instance per service.
+
+## F9 · keyset pagination · 2026-12-12
+
+Same machine, same seeded volume, same method as the baseline. `scripts/load-test.sh run paging 30` now times each depth two ways: by page number (`?page=`, OFFSET, still supported for older clients) and by cursor (`?cursor=`, keyset). Each depth's cursor is fetched once in k6's `setup()`, outside the timed requests. Sort: `created`.
+
+| Depth (page of 50) | Baseline, `?page=` p50 / p95 | After, `?page=` p50 / p95 | After, `?cursor=` p50 / p95 |
+|---|---|---|---|
+| 0 | 12.6 / 18.8 ms | 2.5 / 4.5 ms | 2.3 / 4.8 ms |
+| 100 | 16.9 / 27.3 ms | 6.0 / 12.9 ms | 2.6 / 6.9 ms |
+| 1000 | 53.4 / 80.1 ms | 33.0 / 46.2 ms | 3.1 / 6.1 ms |
+| 3000 | 138.8 / 159.0 ms | 96.1 / 128.4 ms | 3.3 / 4.3 ms |
+
+**Reading:**
+- A cursor page costs the same at any depth (index range scan on `(created_at DESC, id DESC)`).
+- OFFSET pages still grow with depth. They got cheaper only because `total` now stops counting at 10,000 (`totalExact: false` past that); before, every page ran a full `COUNT(*)` (33 ms at 200k rows).
+- The severity sort (the UI's default) uses the new expression index too: `EXPLAIN ANALYZE` of a deep page with the default status filter shows `Index Scan using idx_alert_severity_rank`, 5.3 ms.
+
+**Dashboard after F9** (one 60 s run each; p50 / p95 ms):
+
+| Rate | `alerts_summary` | `alerts` | Dropped |
+|---|---|---|---|
+| 20/s | 146 / 1,659 | 17 / 680 | 3 |
+| 40/s | 8,503 / 15,447 | 7,694 / 13,730 | 482 |
+
+- F9 does not fix the dashboard and was not expected to: the bottleneck is the summary aggregates (F12).
+- The legacy `/api/alerts` list no longer runs `COUNT(*)` at all (it discarded it), so its p50 fell from 43 to 17 ms at 20/s. Its tail is still set by queueing behind the summary.
+- **Run-to-run variance on this shared machine is large.** The summary's p95 at 20/s went from 829 to 1,659 ms with unchanged summary code. Single runs are only good for differences of several times, which is what the paging results show.

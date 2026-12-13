@@ -65,7 +65,15 @@ export type AlertHistoryEntry = {
   occurredAt: string;
 };
 
-export type AlertPage = { items: SiemAlert[]; total: number; page: number; size: number };
+/** `total` is exact up to 10,000; past that `totalExact` is false. Page on with `nextCursor` (F9). */
+export type AlertPage = {
+  items: SiemAlert[];
+  total: number;
+  totalExact: boolean;
+  page: number;
+  size: number;
+  nextCursor: string | null;
+};
 
 export type AlertSummary = {
   total: number;

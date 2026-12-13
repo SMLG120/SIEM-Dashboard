@@ -33,10 +33,22 @@ export function AlertsPage({ auth }: { auth: AuthState }) {
     size: PAGE_SIZE
   });
   const [selected, setSelected] = useState<SiemAlert>();
+  // cursors[i] opens page i (undefined for the first), so Previous returns to exactly the page it left.
+  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const query = useAlertSearch(filters);
-  const update = (patch: Partial<AlertFilters>) => setFilters((f) => ({ ...f, page: 0, ...patch }));
+  const update = (patch: Partial<AlertFilters>) => {
+    setCursors([undefined]);
+    setFilters((f) => ({ ...f, page: 0, cursor: undefined, ...patch }));
+  };
   const page = query.data;
-  const pages = page ? Math.max(1, Math.ceil(page.total / page.size)) : 1;
+  const pages = page?.totalExact ? Math.max(1, Math.ceil(page.total / page.size)) : undefined;
+  const goTo = (index: number, cursor: string | undefined) => setFilters((f) => ({ ...f, page: index, cursor }));
+  const next = () => {
+    const cursor = page?.nextCursor ?? undefined;
+    if (!cursor) return;
+    setCursors((c) => [...c.slice(0, filters.page + 1), cursor]);
+    goTo(filters.page + 1, cursor);
+  };
 
   return (
     <div className="page-stack">
@@ -95,7 +107,7 @@ export function AlertsPage({ auth }: { auth: AuthState }) {
       <section className="panel">
         <div className="panel-heading">
           <h2>Triage Queue</h2>
-          <span aria-live="polite">{page ? `${page.total} matching` : "loading…"}</span>
+          <span aria-live="polite">{page ? `${page.total.toLocaleString()}${page.totalExact ? "" : "+"} matching` : "loading…"}</span>
         </div>
         {query.isError ? (
           <div className="empty-state error">Could not load alerts: {query.error.message}</div>
@@ -149,18 +161,19 @@ export function AlertsPage({ auth }: { auth: AuthState }) {
             type="button"
             className="ghost-action"
             disabled={filters.page === 0}
-            onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
+            onClick={() => goTo(filters.page - 1, cursors[filters.page - 1])}
           >
             Previous
           </button>
           <span>
-            Page {filters.page + 1} of {pages}
+            Page {filters.page + 1}
+            {pages ? ` of ${pages}` : ""}
           </span>
           <button
             type="button"
             className="ghost-action"
-            disabled={filters.page + 1 >= pages}
-            onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
+            disabled={!page?.nextCursor}
+            onClick={next}
           >
             Next
           </button>
