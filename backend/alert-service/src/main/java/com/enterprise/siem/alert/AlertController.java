@@ -90,6 +90,15 @@ public class AlertController {
         return summaryCache.get(repository::summary); // ADR-016: at most once per ~5 s, however many tabs
     }
 
+    /** Alerts per MITRE technique over the last {@code days} days (1-365), for the ATT&CK coverage view. */
+    @GetMapping("/mitre")
+    public List<AlertRepository.TechniqueCount> techniqueCounts(@RequestParam(defaultValue = "30") int days) {
+        if (days < 1 || days > 365) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days must be between 1 and 365");
+        }
+        return repository.techniqueCounts(java.time.Instant.now().minus(java.time.Duration.ofDays(days)));
+    }
+
     @GetMapping("/{id}")
     public SiemAlert alertById(@PathVariable String id) {
         return found(repository.findById(id));

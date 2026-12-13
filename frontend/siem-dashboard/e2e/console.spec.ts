@@ -22,6 +22,7 @@ test.describe("Command Overview", () => {
       ["Alerts", "Alerts"],
       ["Incidents", "Incident Investigation"],
       ["Detection Rules", "Detection Rules"],
+      ["ATT&CK Coverage", "ATT&CK Coverage"],
       ["Threat Intel", "Threat Intel"],
       ["Platform Health", "Platform Health"],
       ["Overview", "Command Overview"]
@@ -268,6 +269,42 @@ test.describe("Platform health", () => {
     await expect(page.getByLabel("Service health")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Audit trail" })).toHaveCount(0);
     expect(auditRequested).toBe(false);
+  });
+});
+
+test.describe("ATT&CK Coverage", () => {
+  test("matrix shows covered, disabled-only and uncovered techniques with fired alerts", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    await mockApi(page);
+    await page.goto("/mitre");
+    const matrix = page.getByRole("grid", { name: "ATT&CK coverage matrix" });
+    await expect(matrix.getByRole("columnheader", { name: /Credential Access/ })).toBeVisible();
+    const bruteForce = matrix.getByRole("gridcell", { name: /Brute Force/ });
+    await expect(bruteForce).toHaveClass(/active/);
+    await expect(bruteForce).toContainText("4 alerts"); // T1110.001 rolls up to T1110
+    await expect(matrix.getByRole("gridcell", { name: /Network Service Discovery/ })).toHaveClass(/disabled/);
+    await expect(matrix.getByRole("gridcell", { name: /OS Credential Dumping/ })).toHaveClass(/gap/);
+
+    await expect(page.getByLabel("Mapping problems")).toContainText("SIEM-1099");
+    await expect(page.getByLabel("Alerts on retired techniques")).toContainText("T1070.001");
+
+    await bruteForce.click();
+    const detail = page.getByLabel("T1110 details");
+    await expect(detail).toContainText("SIEM-1008");
+    await expect(detail).toContainText("via T1110.001");
+    await expect(detail.getByRole("link", { name: /attack.mitre.org/ })).toHaveAttribute("href", "https://attack.mitre.org/techniques/T1110/");
+  });
+
+  test("hiding gaps and changing the alert window", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    await mockApi(page);
+    await page.goto("/mitre");
+    const matrix = page.getByRole("grid", { name: "ATT&CK coverage matrix" });
+    await page.getByLabel("Show uncovered").uncheck();
+    await expect(matrix.getByRole("gridcell", { name: /OS Credential Dumping/ })).toHaveCount(0);
+    const request = page.waitForRequest((r) => r.url().includes("/api/alerts/mitre?days=7"));
+    await page.getByLabel("Alerts from").selectOption("7");
+    await request;
   });
 });
 

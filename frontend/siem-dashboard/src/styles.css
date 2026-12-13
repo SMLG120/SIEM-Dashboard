@@ -1294,3 +1294,30 @@ code {
   justify-items: start;
   margin-bottom: 12px;
 }
+
+/* ---------------------------------------------------------------------------
+   V3 Phase 5: ATT&CK coverage matrix
+--------------------------------------------------------------------------- */
+.toolbar-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.plain-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.small-print { font-size: 0.75rem; margin-top: 12px; }
+.inline-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
+.mitre-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 12px; font-size: 0.8rem; color: var(--muted); }
+.mitre-cell-key::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -2px; border: 1px solid var(--line); }
+.mitre-cell-key.active::before { background: rgba(77, 212, 172, 0.35); border-color: rgba(77, 212, 172, 0.7); }
+.mitre-cell-key.disabled::before { border: 1px dashed #e0b04a; }
+.mitre-cell-key.gap::before { background: var(--panel-2); }
+.mitre-cell-key.fired::before { box-shadow: inset 3px 0 0 #ff6b7a; }
+.mitre-matrix { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); gap: 6px; overflow-x: auto; padding-bottom: 8px; }
+.mitre-column { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mitre-tactic { position: sticky; top: 0; display: flex; justify-content: space-between; gap: 6px; padding: 8px; border-radius: 6px; background: #13203a; font-size: 0.8rem; }
+.mitre-tactic small { color: var(--muted); white-space: nowrap; }
+.mitre-cell { display: grid; gap: 2px; text-align: left; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; font-size: 0.75rem; }
+.mitre-cell.gap { color: var(--muted); }
+.mitre-cell.active { background: rgba(77, 212, 172, 0.16); border-color: rgba(77, 212, 172, 0.55); }
+.mitre-cell.disabled { border-style: dashed; border-color: #e0b04a; }
+.mitre-cell.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mitre-cell:focus-visible { outline: 2px solid #9ecbff; outline-offset: 1px; }
+.mitre-name { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mitre-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 0.7rem; }
+.mitre-fired { color: var(--danger); }

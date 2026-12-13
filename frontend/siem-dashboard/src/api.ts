@@ -36,6 +36,34 @@ export type AlertEvidence = {
   lastSeen?: string;
 };
 
+/** ATT&CK coverage of the detection rules (GET /api/detection/mitre/coverage). */
+export type MitreRuleRef = { id: string; name: string; enabled: boolean; severity: EventSeverity; techniqueId: string };
+export type MitreTechniqueCoverage = {
+  id: string;
+  name: string;
+  url: string;
+  subtechniques: number;
+  rules: MitreRuleRef[];
+  active: boolean;
+};
+export type MitreTacticCoverage = {
+  id: string;
+  name: string;
+  techniques: number;
+  covered: number;
+  active: number;
+  items: MitreTechniqueCoverage[];
+};
+export type MitreCoverage = {
+  attackVersion: string;
+  copyright: string;
+  tactics: MitreTacticCoverage[];
+  totals: { cells: number; covered: number; active: number; rules: number; rulesWithoutMapping: string[] };
+  problems: { ruleId: string; tactic: string; techniqueId: string; problem: string }[];
+};
+/** Alerts per technique in a time window (GET /api/alerts/mitre?days=N). */
+export type MitreAlertCount = { techniqueId: string; tactic: string; alerts: number; lastSeen: string };
+
 export type AlertStatus = "OPEN" | "ACKNOWLEDGED" | "INVESTIGATING" | "RESOLVED";
 
 export type SiemAlert = {

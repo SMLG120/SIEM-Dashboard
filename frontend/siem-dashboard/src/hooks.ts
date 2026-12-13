@@ -24,6 +24,8 @@ import {
   type Incident,
   type IngestEventInput,
   type LinkAlertInput,
+  type MitreAlertCount,
+  type MitreCoverage,
   type SearchHit,
   type SearchSummary,
   type SecurityEvent,
@@ -68,6 +70,22 @@ export function useDetectionSummary() {
     queryKey: ["detection-summary"],
     queryFn: () => apiGet<DetectionSummary>("/api/detection/summary"),
     refetchInterval: 10_000
+  });
+}
+
+export function useMitreCoverage() {
+  return useQuery({
+    queryKey: ["mitre-coverage"],
+    queryFn: () => apiGet<MitreCoverage>("/api/detection/mitre/coverage"),
+    refetchInterval: 60_000
+  });
+}
+
+export function useMitreAlertCounts(days: number) {
+  return useQuery({
+    queryKey: ["mitre-alerts", days],
+    queryFn: () => apiGet<MitreAlertCount[]>(`/api/alerts/mitre?days=${days}`),
+    refetchInterval: 60_000
   });
 }
 

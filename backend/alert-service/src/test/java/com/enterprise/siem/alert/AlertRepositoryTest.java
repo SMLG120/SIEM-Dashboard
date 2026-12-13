@@ -109,6 +109,30 @@ class AlertRepositoryTest {
     }
 
     @Test
+    void techniqueCountsUnnestTheMappingWithinTheWindow() {
+        // Far-future timestamps keep other tests' rows out of the window.
+        Instant base = Instant.parse("2099-06-01T00:00:00Z");
+        var bruteForce = new com.enterprise.siem.common.model.MitreTechnique("Credential Access", "T1110.001", "Password Guessing");
+        var scan = new com.enterprise.siem.common.model.MitreTechnique("Discovery", "T1046", "Network Service Discovery");
+        insertWithMitre("MITRE-1", base.plusSeconds(10), List.of(bruteForce));
+        insertWithMitre("MITRE-2", base.plusSeconds(20), List.of(bruteForce, scan));
+        insertWithMitre("MITRE-3", base.minusSeconds(3600), List.of(scan)); // before the window
+        insertWithMitre("MITRE-4", base.plusSeconds(30), List.of());        // no mapping
+
+        var counts = repository.techniqueCounts(base);
+        assertEquals(2, counts.size());
+        assertEquals("T1110.001", counts.getFirst().techniqueId());
+        assertEquals(2, counts.getFirst().alerts());
+        assertEquals(base.plusSeconds(20), counts.getFirst().lastSeen());
+        assertEquals(1, counts.get(1).alerts());
+    }
+
+    private void insertWithMitre(String id, Instant at, List<com.enterprise.siem.common.model.MitreTechnique> mitre) {
+        assertTrue(repository.insert(new SiemAlert(id, at, "SIEM-1008", "Brute", "d", EventSeverity.HIGH, "LOGIN_FAILURE",
+                "e-" + id, "1.2.3.4", "bob", AlertStatus.OPEN, 1, mitre, null, SiemAlert.CURRENT_SCHEMA_VERSION)));
+    }
+
+    @Test
     void historyIsAppendOnlyInTheDatabase() {
         service.record(alert("ALT-AO"));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class,

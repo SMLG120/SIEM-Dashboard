@@ -270,6 +270,27 @@ public class AlertRepository {
         return new Summary(total, byStatus, openBySeverity, topRules);
     }
 
+    /**
+     * Alerts per MITRE technique since {@code since} (ATT&CK coverage view, V3 Phase 5). The mapping is
+     * stored as JSON text on each alert; this unnests it. Uses the created_at index for the time range.
+     */
+    public List<TechniqueCount> techniqueCounts(Instant since) {
+        return jdbc.sql("""
+                        SELECT m->>'techniqueId' AS technique_id, m->>'tactic' AS tactic,
+                               COUNT(*) AS alerts, MAX(a.created_at) AS last_seen
+                        FROM siem_alert a, jsonb_array_elements(a.mitre::jsonb) m
+                        WHERE a.mitre IS NOT NULL AND a.created_at >= :since
+                        GROUP BY 1, 2
+                        ORDER BY alerts DESC""")
+                .param("since", java.sql.Timestamp.from(since))
+                .query((rs, n) -> new TechniqueCount(rs.getString("technique_id"), rs.getString("tactic"),
+                        rs.getLong("alerts"), rs.getTimestamp("last_seen").toInstant()))
+                .list();
+    }
+
+    public record TechniqueCount(String techniqueId, String tactic, long alerts, Instant lastSeen) {
+    }
+
     public long count() {
         Long value = jdbc.sql("SELECT COUNT(*) FROM siem_alert").query(Long.class).single();
         return value == null ? 0L : value;
