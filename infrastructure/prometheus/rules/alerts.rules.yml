@@ -61,11 +61,16 @@ groups:
           summary: "{{ $labels.application }} has not measured consumer lag for 5 minutes"
       - alert: SiemRecordsDeadLettered
         # The counter for a topic only appears at its first dead letter, already at 1, and increase() needs
-        # an earlier sample, so it would miss that first one. The second half catches series that did
-        # not exist 15 minutes ago. Seen in the Phase 4 live check.
+        # an earlier sample, so it would miss that first one. The second half catches series that did not
+        # exist 15 minutes ago, but only if Prometheus was already scraping that service then: after a gap in
+        # Prometheus's own data (restart, host asleep) every old counter would otherwise look new and send
+        # stale tickets. Both cases were seen in the Phase 4 live check.
         expr: |
           increase(siem_kafka_dead_lettered_total[15m]) > 0
-            or (siem_kafka_dead_lettered_total unless siem_kafka_dead_lettered_total offset 15m)
+            or (
+              (siem_kafka_dead_lettered_total unless siem_kafka_dead_lettered_total offset 15m)
+              and on (instance) (up offset 15m == 1)
+            )
         labels: { severity: ticket }
         annotations:
           summary: "{{ $labels.application }} dead-lettered {{ $value | humanize }} record(s) from {{ $labels.topic }} in 15 m"

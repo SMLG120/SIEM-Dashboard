@@ -66,4 +66,5 @@ services:
   caddy: { logging: *logs }
   frontend: { logging: *logs }
   prometheus: { logging: *logs }
+  alertmanager: { logging: *logs }
   grafana: { logging: *logs }

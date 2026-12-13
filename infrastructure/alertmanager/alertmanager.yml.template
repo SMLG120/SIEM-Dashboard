@@ -1,0 +1,39 @@
+# Alertmanager (V3 Phase 4): groups Prometheus alerts and e-mails them. Rendered at container start by
+# render.sh from SIEM_ALERT_* / SIEM_SMTP_* in .env; see docs/v3/SLO.md "Alert delivery".
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: __RECEIVER__
+  # One e-mail per alert and component, not one per scrape target or partition.
+  group_by: [alertname, application, group, topic]
+  group_wait: 2m          # tickets: wait for related alerts to arrive and send them together
+  group_interval: 10m
+  repeat_interval: 24h
+  routes:
+    - matchers: ['severity="page"']
+      receiver: __RECEIVER__
+      group_wait: 15s
+      group_interval: 5m
+      repeat_interval: 4h
+
+# When a service is down, its other alerts (lag, outbox, ...) are symptoms: send only the cause.
+inhibit_rules:
+  - source_matchers: ['alertname="SiemTargetDown"']
+    target_matchers: ['alertname!="SiemTargetDown"']
+    equal: [application]
+
+receivers:
+  - name: none
+  # Lines tagged EMAIL are removed by render.sh when delivery is off; AUTH when there is no username.
+  - name: email  # EMAIL
+    email_configs:  # EMAIL
+      - to: '__TO__'  # EMAIL
+        from: '__FROM__'  # EMAIL
+        smarthost: '__SMARTHOST__'  # EMAIL
+        auth_username: '__USERNAME__'  # EMAIL AUTH
+        auth_password_file: /tmp/alertmanager/smtp_password  # EMAIL AUTH
+        require_tls: __REQUIRE_TLS__  # EMAIL
+        send_resolved: true  # EMAIL
+        headers:  # EMAIL
+          Subject: '[SIEM {{ .CommonLabels.severity | toUpper }}] {{ .GroupLabels.alertname }}{{ if .GroupLabels.application }} · {{ .GroupLabels.application }}{{ end }} ({{ .Status }})'  # EMAIL

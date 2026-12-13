@@ -446,6 +446,31 @@ services:
     depends_on:
       - api-gateway
 
+  # Groups Prometheus alerts and e-mails them (docs/v3/SLO.md). Without SIEM_ALERT_EMAIL_TO it runs with
+  # delivery off, so environments without SMTP settings keep working.
+  alertmanager:
+    mem_limit: 64m
+    image: prom/alertmanager:v0.27.0
+    entrypoint: ["/bin/sh", "/etc/alertmanager/render.sh"]
+    environment:
+      SIEM_ALERT_EMAIL_TO: ${SIEM_ALERT_EMAIL_TO:-}
+      SIEM_ALERT_EMAIL_FROM: ${SIEM_ALERT_EMAIL_FROM:-}
+      SIEM_SMTP_SMARTHOST: ${SIEM_SMTP_SMARTHOST:-}
+      SIEM_SMTP_USERNAME: ${SIEM_SMTP_USERNAME:-}
+      SIEM_SMTP_PASSWORD: ${SIEM_SMTP_PASSWORD:-}
+      SIEM_SMTP_REQUIRE_TLS: ${SIEM_SMTP_REQUIRE_TLS:-true}
+    volumes:
+      - ./infrastructure/alertmanager/alertmanager.yml.template:/etc/alertmanager/alertmanager.yml.template:ro
+      - ./infrastructure/alertmanager/render.sh:/etc/alertmanager/render.sh:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:${SIEM_ALERTMANAGER_PORT:-19093}:9093"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:9093/-/ready || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   grafana:
     mem_limit: 256m
     image: grafana/grafana:11.1.0
@@ -471,6 +496,7 @@ services:
 volumes:
   postgres-data:
   prometheus-data:
+  alertmanager-data:
   redis-data:
   kafka-data:
   opensearch-data:

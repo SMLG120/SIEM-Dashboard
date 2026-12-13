@@ -73,14 +73,27 @@ tests:
   - name: the very first dead letter (a counter born at 1) also raises a ticket
     interval: 1m
     input_series:
-      - series: 'siem_kafka_dead_lettered_total{application="alert-service",topic="siem.alerts"}'
-        values: '_ _ _ 1 1 1'
+      - series: 'up{job="alert-service",application="alert-service",instance="alert-service:8084"}'
+        values: '1x40'
+      - series: 'siem_kafka_dead_lettered_total{application="alert-service",instance="alert-service:8084",topic="siem.alerts"}'
+        values: '_x17 1x22'
     alert_rule_test:
-      - eval_time: 5m
+      - eval_time: 20m
         alertname: SiemRecordsDeadLettered
         exp_alerts:
-          - exp_labels: { severity: ticket, application: alert-service, topic: siem.alerts }
+          - exp_labels: { severity: ticket, application: alert-service, instance: alert-service:8084, topic: siem.alerts }
             exp_annotations: { summary: "alert-service dead-lettered 1 record(s) from siem.alerts in 15 m", runbook: docs/operations.md }
+      - { eval_time: 38m, alertname: SiemRecordsDeadLettered, exp_alerts: [] }
+
+  - name: old dead letters do not re-alert after a gap in Prometheus's own data
+    interval: 1m
+    input_series:
+      # Prometheus (or the host) was down for the first 20 minutes; the counter was already at 3.
+      - series: 'up{job="alert-service",application="alert-service",instance="alert-service:8084"}'
+        values: '_x20 1x10'
+      - series: 'siem_kafka_dead_lettered_total{application="alert-service",instance="alert-service:8084",topic="siem.alerts"}'
+        values: '_x20 3x10'
+    alert_rule_test:
       - { eval_time: 25m, alertname: SiemRecordsDeadLettered, exp_alerts: [] }
 
   - name: lag held above 5000 for 10 minutes pages; a burst that drains does not
