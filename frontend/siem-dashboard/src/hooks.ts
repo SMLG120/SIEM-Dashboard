@@ -9,6 +9,7 @@ import {
   type AlertPage,
   type AlertStatus,
   type AlertSummary,
+  type AlertTimeline,
   type AuditEntry,
   type AuditVerification,
   type Indicator,
@@ -71,6 +72,31 @@ export function useDetectionSummary() {
     queryFn: () => apiGet<DetectionSummary>("/api/detection/summary"),
     refetchInterval: 10_000
   });
+}
+
+export type TimelineSubject = { kind: "ip" | "user" | "host"; value: string; from: string; to: string };
+
+const EVENT_PARAM = { ip: "ip", user: "userName", host: "sourceHost" } as const;
+
+/** Events and alerts about one subject. Alerts carry no host, so a host timeline has events only. */
+export function useTimeline(subject?: TimelineSubject) {
+  const events = useQuery({
+    queryKey: ["timeline-events", subject],
+    enabled: Boolean(subject),
+    queryFn: () => {
+      const q = new URLSearchParams({ [EVENT_PARAM[subject!.kind]]: subject!.value, from: subject!.from, to: subject!.to, limit: "500" });
+      return apiGet<SecurityEvent[]>(`/api/events?${q}`);
+    }
+  });
+  const alerts = useQuery({
+    queryKey: ["timeline-alerts", subject],
+    enabled: Boolean(subject) && subject!.kind !== "host",
+    queryFn: () => {
+      const q = new URLSearchParams({ [subject!.kind]: subject!.value, from: subject!.from, to: subject!.to, limit: "500" });
+      return apiGet<AlertTimeline>(`/api/alerts/timeline?${q}`);
+    }
+  });
+  return { events, alerts };
 }
 
 export function useMitreCoverage() {

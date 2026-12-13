@@ -1,4 +1,4 @@
-import { Activity, Crosshair, Database, Globe2, Grid3x3, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
+import { Activity, Crosshair, Database, Globe2, Grid3x3, History, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { logout, type AuthState } from "./auth";
 
@@ -8,6 +8,7 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
   "/alerts": { title: "Alerts", subtitle: "Triage queue with detection evidence" },
   "/incidents": { title: "Incident Investigation", subtitle: "Correlated alerts, timeline and notes" },
   "/rules": { title: "Detection Rules", subtitle: "Catalogue, MITRE ATT&CK coverage and rule testing" },
+  "/timeline": { title: "Forensic Timeline", subtitle: "Everything about one IP, user or host, in order" },
   "/mitre": { title: "ATT&CK Coverage", subtitle: "Which techniques the rules detect, and what fired" },
   "/threat-intel": { title: "Threat Intel", subtitle: "Curated indicators and sightings" },
   "/search": { title: "Search", subtitle: "Indexed event and alert search" },
@@ -41,6 +42,9 @@ export function AppLayout({ auth }: { auth: AuthState }) {
           </NavLink>
           <NavLink to="/rules">
             <Crosshair size={18} /> Detection Rules
+          </NavLink>
+          <NavLink to="/timeline">
+            <History size={18} /> Timeline
           </NavLink>
           <NavLink to="/mitre">
             <Grid3x3 size={18} /> ATT&CK Coverage

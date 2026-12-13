@@ -1321,3 +1321,18 @@ code {
 .mitre-name { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .mitre-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 0.7rem; }
 .mitre-fired { color: var(--danger); }
+
+/* V3 Phase 5: forensic timeline */
+.timeline-day h3 { margin: 18px 0 8px; font-size: 0.85rem; color: var(--muted); }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 8px; }
+.timeline-entry { position: relative; display: grid; grid-template-columns: 80px 1fr; gap: 10px; font-size: 0.85rem; }
+.timeline-entry::before { content: ""; position: absolute; left: -20px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: #3a4a66; }
+.timeline-entry.alert::before { background: var(--danger); }
+.timeline-entry.workflow::before { background: var(--accent); }
+.timeline-entry time { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+.timeline-body { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.timeline-tag { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); }
+.timeline-tag.alert { color: var(--danger); border-color: rgba(255, 107, 122, 0.5); }
+.timeline-tag.workflow { color: var(--accent); border-color: rgba(77, 212, 172, 0.5); }
+.pivot { color: #9ecbff; }
+@media (max-width: 640px) { .timeline-entry { grid-template-columns: 1fr; gap: 2px; } }

@@ -95,6 +95,11 @@ export function defaultRoutes(): Record<string, Handler> {
     }),
     "GET /api/rules": json([bruteForceRule, powershellRule]),
     "GET /api/detection/mitre/coverage": json(mitreCoverage),
+    "GET /api/alerts/timeline": json({
+      alerts: [{ alert, notes: [] }],
+      history: [{ alertId: "alert-0001", action: "ACKNOWLEDGED", fromStatus: "OPEN", toStatus: "ACKNOWLEDGED", actor: "sam.analyst", detail: "on it", occurredAt: now }],
+      truncated: false
+    }),
     "GET /api/alerts/mitre": json([
       { techniqueId: "T1110.001", tactic: "Credential Access", alerts: 4, lastSeen: now },
       { techniqueId: "T1070.001", tactic: "Defense Evasion", alerts: 2, lastSeen: now }

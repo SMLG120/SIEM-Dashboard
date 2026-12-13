@@ -48,6 +48,9 @@ public class EventIngestionController {
             @RequestParam(required = false) EventSeverity severity,
             @RequestParam(required = false) @Size(max = 64) String eventType,
             @RequestParam(required = false) @IpAddress String sourceIp,
+            @RequestParam(required = false) @IpAddress String ip,
+            @RequestParam(required = false) @Size(max = 128) String userName,
+            @RequestParam(required = false) @Size(max = 128) String sourceHost,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant beforeTimestamp,
@@ -58,7 +61,11 @@ public class EventIngestionController {
         EventRepository.Cursor cursor = beforeTimestamp == null ? null : new EventRepository.Cursor(beforeTimestamp, beforeId);
         return events.search(new EventRepository.EventQuery(severity,
                 eventType == null || eventType.isBlank() ? null : eventType.trim().toUpperCase(),
-                sourceIp, from, to, cursor, limit));
+                sourceIp, blankToNull(ip), blankToNull(userName), blankToNull(sourceHost), from, to, cursor, limit));
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     @GetMapping("/{id}")

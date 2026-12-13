@@ -67,4 +67,32 @@ class EventRepositoryTest {
         org.assertj.core.api.Assertions.assertThat(repository.findById("attr-1").orElseThrow().attributes())
                 .containsEntry("bytesOut", "1234");
     }
+
+    @Test
+    void timelineFiltersMatchEitherSideOfTheConnectionAndUserAndHost() {
+        Instant base = Instant.parse("2099-08-01T00:00:00Z");
+        var outbound = new SecurityEvent("tl-out", base.plusSeconds(1), "NETWORK_FLOW", EventSeverity.INFO, "NET",
+                "10.9.9.9", "ws-17", "203.0.113.50", 443, "carol", "outbound");
+        var inbound = new SecurityEvent("tl-in", base.plusSeconds(2), "LOGIN_FAILURE", EventSeverity.MEDIUM, "AUTH",
+                "203.0.113.50", "edge", "10.9.9.9", 22, "root", "inbound");
+        var other = new SecurityEvent("tl-other", base.plusSeconds(3), "DNS_QUERY", EventSeverity.INFO, "DNS",
+                "10.1.1.1", "ws-17", "8.8.8.8", 53, "carol", "unrelated ip");
+        repository.insert(outbound);
+        repository.insert(inbound);
+        repository.insert(other);
+        Instant to = base.plusSeconds(60);
+
+        assertEquals(java.util.List.of("tl-in", "tl-out"), ids(new EventRepository.EventQuery(null, null, null,
+                "203.0.113.50", null, null, base, to, null, 10)));
+        assertEquals(java.util.List.of("tl-other", "tl-out"), ids(new EventRepository.EventQuery(null, null, null,
+                null, "carol", null, base, to, null, 10)));
+        assertEquals(java.util.List.of("tl-other", "tl-out"), ids(new EventRepository.EventQuery(null, null, null,
+                null, null, "ws-17", base, to, null, 10)));
+        assertEquals(java.util.List.of("tl-out"), ids(new EventRepository.EventQuery(null, null, null,
+                "203.0.113.50", "carol", null, base, to, null, 10)), "filters combine with AND");
+    }
+
+    private java.util.List<String> ids(EventRepository.EventQuery query) {
+        return repository.search(query).stream().map(SecurityEvent::id).toList();
+    }
 }

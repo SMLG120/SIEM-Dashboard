@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import type { AuthState } from "../auth";
 import type { IncidentStatus, SiemAlert } from "../api";
 import { incidentStatuses } from "../api";
+import { timelineHref } from "../components";
 import {
   useAddIncidentNote,
   useAlerts,
@@ -193,7 +194,9 @@ export function IncidentDetailPage({ auth }: { auth: AuthState }) {
                     <strong className={`severity ${alert.severity.toLowerCase()}`}>{alert.severity}</strong>
                   </span>
                   <span>{alert.eventType}</span>
-                  <span>{alert.sourceIp || "-"}</span>
+                  <span>
+                    {alert.sourceIp ? <Link to={timelineHref("ip", alert.sourceIp, "7d")}>{alert.sourceIp}</Link> : "-"}
+                  </span>
                 </div>
               ))}
             </div>

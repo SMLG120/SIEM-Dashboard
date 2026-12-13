@@ -123,6 +123,9 @@ export type AlertDetail = {
   notes: AlertNote[];
 };
 
+/** Forensic timeline (GET /api/alerts/timeline). `truncated` = more alerts exist than `limit`. */
+export type AlertTimeline = { alerts: AlertDetail[]; history: AlertHistoryEntry[]; truncated: boolean };
+
 export type IncidentStatus = "OPEN" | "INVESTIGATING" | "CONTAINED" | "RESOLVED" | "CLOSED";
 
 export type RelatedAlert = {

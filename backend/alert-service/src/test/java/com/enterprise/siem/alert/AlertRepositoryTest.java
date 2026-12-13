@@ -127,6 +127,26 @@ class AlertRepositoryTest {
         assertEquals(1, counts.get(1).alerts());
     }
 
+    @Test
+    void timelineReturnsAnIpsOrUsersAlertsInTheWindowWithHistory() {
+        Instant base = Instant.parse("2099-07-01T00:00:00Z");
+        insertWithMitre("TL-1", base.plusSeconds(10), List.of());                 // ip 1.2.3.4, user bob
+        insertWithMitre("TL-2", base.plusSeconds(20), List.of());
+        insertWithMitre("TL-OUT", base.minusSeconds(10), List.of());              // before the window
+        repository.appendHistory(new AlertHistoryEntry("TL-2", "ACKNOWLEDGED", AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED,
+                "analyst", "looking", base.plusSeconds(30)));
+
+        var byIp = repository.timeline("1.2.3.4", null, base, base.plusSeconds(3600), 10);
+        assertEquals(List.of("TL-2", "TL-1"), byIp.alerts().stream().map(a -> a.alert().id()).toList());
+        assertEquals(1, byIp.history().size());
+        assertTrue(!byIp.truncated());
+
+        var limited = repository.timeline(null, "bob", base, base.plusSeconds(3600), 1);
+        assertEquals(1, limited.alerts().size());
+        assertTrue(limited.truncated(), "one more alert exists than the limit");
+        assertEquals(0, repository.timeline("9.9.9.9", null, base, base.plusSeconds(3600), 10).alerts().size());
+    }
+
     private void insertWithMitre(String id, Instant at, List<com.enterprise.siem.common.model.MitreTechnique> mitre) {
         assertTrue(repository.insert(new SiemAlert(id, at, "SIEM-1008", "Brute", "d", EventSeverity.HIGH, "LOGIN_FAILURE",
                 "e-" + id, "1.2.3.4", "bob", AlertStatus.OPEN, 1, mitre, null, SiemAlert.CURRENT_SCHEMA_VERSION)));

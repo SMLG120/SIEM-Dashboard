@@ -13,6 +13,7 @@ const IncidentDetailPage = lazy(() =>
   import("./pages/IncidentDetailPage").then((m) => ({ default: m.IncidentDetailPage }))
 );
 const RulesPage = lazy(() => import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })));
+const TimelinePage = lazy(() => import("./pages/TimelinePage").then((m) => ({ default: m.TimelinePage })));
 const MitrePage = lazy(() => import("./pages/MitrePage").then((m) => ({ default: m.MitrePage })));
 const ThreatIntelPage = lazy(() => import("./pages/ThreatIntelPage").then((m) => ({ default: m.ThreatIntelPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
@@ -91,6 +92,7 @@ export default function App() {
           <Route path="incidents" element={<Lazy><IncidentsPage auth={auth} /></Lazy>} />
           <Route path="incidents/:incidentId" element={<Lazy><IncidentDetailPage auth={auth} /></Lazy>} />
           <Route path="rules" element={<Lazy><RulesPage auth={auth} /></Lazy>} />
+          <Route path="timeline" element={<Lazy><TimelinePage /></Lazy>} />
           <Route path="mitre" element={<Lazy><MitrePage /></Lazy>} />
           <Route path="threat-intel" element={<Lazy><ThreatIntelPage auth={auth} /></Lazy>} />
           <Route path="intelligence" element={<Navigate to="/rules" replace />} />

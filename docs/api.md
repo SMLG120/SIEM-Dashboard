@@ -35,7 +35,7 @@ Routed requests through the gateway are metered by a Redis token bucket (per-use
 
 Roles: reads for `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`, `VIEWER`; ingestion for `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`.
 
-- `GET /api/events` — recent ingested events (bounded window).
+- `GET /api/events` — newest-first page of events (`limit` 1–500, default 200). Filters: `severity`, `eventType`, `sourceIp`, `from`, `to`; for the forensic timeline also `ip` (source **or** destination), `userName` and `sourceHost`. All filters combine with AND. Next page: pass the last item's `timestamp` and `id` as `beforeTimestamp` and `beforeId`.
 - `GET /api/events/{id}` — a single event.
 - `POST /api/events` — ingest one event. Body: `{ eventType, severity, category?, sourceIp?, sourceHost?, destinationIp?, destinationPort?, userName?, message?, attributes? }`. `attributes` is a flat string map (at most 32 keys matching `[A-Za-z0-9_.-]{1,64}`, values up to 512 characters), used by rules such as `fileHash`, `bytesOut`, `process`. Timestamp is assigned by the service.
 - `POST /api/events/batch` — ingest a list of events.
@@ -70,6 +70,7 @@ Roles: reads for `ADMIN`, `SOC_MANAGER`, `SECURITY_ANALYST`, `VIEWER`; status tr
 - `GET /api/alerts` — most recent alerts, optionally filtered by `?status=`.
 - `GET /api/alerts/search?status=&severity=&ruleId=&assignedTo=&sourceIp=&from=&sort=created|severity&size=50&cursor=` — filtered, paged (`size` ≤ 200) query; `status` and `severity` may repeat. Returns `{ items, total, totalExact, page, size, nextCursor }`. For the next page pass `nextCursor` as `cursor` (opaque, tied to the sort; `null` on the last page); every page costs the same however deep. `total` is exact up to 10,000, after which `totalExact` is `false`. `page=N` (OFFSET) still works for older clients but gets slower with depth; `cursor` and `page` > 0 together are rejected with `400`.
 - `GET /api/alerts/summary` — `{ total, byStatus, openBySeverity, topRules }` from the database.
+- `GET /api/alerts/timeline?ip=|user=&from=&to=&limit=200` — forensic timeline: alerts whose source IP or user matches (either, if both are given) in `[from, to)`, newest first, plus the workflow history of those alerts. `from` is required; `to` defaults to now; window at most 90 days; `limit` 1–500. Returns `{ alerts, history, truncated }`, where `truncated` means more alerts exist than `limit`.
 - `GET /api/alerts/mitre?days=30` — alerts per ATT&CK technique over the last `days` (1–365; otherwise `400`): `[{ techniqueId, tactic, alerts, lastSeen }]`, most alerts first.
 - `GET /api/alerts/{id}/history` — append-only workflow history (`action`, `fromStatus`, `toStatus`, `actor`, `detail`, `occurredAt`).
 - `GET /api/alerts/{id}` — a single alert.

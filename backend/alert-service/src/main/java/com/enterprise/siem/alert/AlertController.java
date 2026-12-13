@@ -90,6 +90,38 @@ public class AlertController {
         return summaryCache.get(repository::summary); // ADR-016: at most once per ~5 s, however many tabs
     }
 
+    /**
+     * Forensic timeline (Phase 5): alerts about an IP or user in a window of at most 90 days, with their
+     * workflow history. {@code to} defaults to now; {@code limit} 1-500 (default 200).
+     */
+    @GetMapping("/timeline")
+    public AlertRepository.Timeline timeline(
+            @RequestParam(required = false) String ip,
+            @RequestParam(required = false) String user,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(defaultValue = "200") int limit) {
+        String cleanIp = ip == null || ip.isBlank() ? null : ip.trim();
+        String cleanUser = user == null || user.isBlank() ? null : user.trim();
+        if (cleanIp == null && cleanUser == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ip or user is required");
+        }
+        if (cleanIp != null && (cleanIp.length() > 64 || !cleanIp.matches("[0-9A-Fa-f:.]+"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ip is not an IP address");
+        }
+        if (cleanUser != null && cleanUser.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "user is too long");
+        }
+        Instant end = to == null ? Instant.now() : to;
+        if (!from.isBefore(end) || java.time.Duration.between(from, end).toDays() > 90) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must be before to, at most 90 days apart");
+        }
+        if (limit < 1 || limit > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit must be between 1 and 500");
+        }
+        return repository.timeline(cleanIp, cleanUser, from, end, limit);
+    }
+
     /** Alerts per MITRE technique over the last {@code days} days (1-365), for the ATT&CK coverage view. */
     @GetMapping("/mitre")
     public List<AlertRepository.TechniqueCount> techniqueCounts(@RequestParam(defaultValue = "30") int days) {

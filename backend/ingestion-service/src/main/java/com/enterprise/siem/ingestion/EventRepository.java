@@ -116,6 +116,20 @@ public class EventRepository {
             where.add("source_ip = :sourceIp");
             params.put("sourceIp", query.sourceIp());
         }
+        // Forensic timeline filters (Phase 5). "ip" matches either side of the connection; the planner
+        // combines the source and destination indexes.
+        if (query.ip() != null) {
+            where.add("(source_ip = :ip OR destination_ip = :ip)");
+            params.put("ip", query.ip());
+        }
+        if (query.userName() != null) {
+            where.add("user_name = :userName");
+            params.put("userName", query.userName());
+        }
+        if (query.sourceHost() != null) {
+            where.add("source_host = :sourceHost");
+            params.put("sourceHost", query.sourceHost());
+        }
         if (query.from() != null) {
             where.add("timestamp >= :from");
             params.put("from", Timestamp.from(query.from()));
@@ -144,7 +158,11 @@ public class EventRepository {
     public record Cursor(Instant timestamp, String id) {
     }
 
-    public record EventQuery(EventSeverity severity, String eventType, String sourceIp, Instant from, Instant to,
-                             Cursor before, int limit) {
+    public record EventQuery(EventSeverity severity, String eventType, String sourceIp, String ip, String userName,
+                             String sourceHost, Instant from, Instant to, Cursor before, int limit) {
+        public EventQuery(EventSeverity severity, String eventType, String sourceIp, Instant from, Instant to,
+                          Cursor before, int limit) {
+            this(severity, eventType, sourceIp, null, null, null, from, to, before, limit);
+        }
     }
 }

@@ -22,6 +22,7 @@ test.describe("Command Overview", () => {
       ["Alerts", "Alerts"],
       ["Incidents", "Incident Investigation"],
       ["Detection Rules", "Detection Rules"],
+      ["Timeline", "Forensic Timeline"],
       ["ATT&CK Coverage", "ATT&CK Coverage"],
       ["Threat Intel", "Threat Intel"],
       ["Platform Health", "Platform Health"],
@@ -269,6 +270,75 @@ test.describe("Platform health", () => {
     await expect(page.getByLabel("Service health")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Audit trail" })).toHaveCount(0);
     expect(auditRequested).toBe(false);
+  });
+});
+
+test.describe("Forensic timeline", () => {
+  const events = [
+    {
+      id: "evt-2", timestamp: "2026-12-13T10:00:05Z", eventType: "LOGIN_FAILURE", severity: "MEDIUM",
+      sourceIp: "198.51.100.7", destinationIp: "10.0.0.5", destinationPort: 22, userName: "alice", sourceHost: "edge-1"
+    },
+    { id: "evt-1", timestamp: "2026-12-12T23:59:00Z", eventType: "PORT_SCAN", severity: "LOW", sourceIp: "198.51.100.7" }
+  ];
+
+  test("merges events, alerts and analyst actions, newest first, and pivots", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    let eventQuery: URLSearchParams | undefined;
+    await mockApi(page, {
+      "GET /api/events": (route, url) => {
+        eventQuery = url.searchParams;
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify(events) });
+      }
+    });
+    await page.goto("/alerts");
+    await page.getByRole("row", { name: /Brute force from single source/ }).click();
+    await page.getByRole("link", { name: "Timeline for 198.51.100.7" }).click();
+
+    await expect(page.getByRole("heading", { level: 1, name: "Forensic Timeline" })).toBeVisible();
+    await expect(page.getByLabel("Timeline", { exact: true })).toContainText("198.51.100.7");
+    expect(eventQuery?.get("ip")).toBe("198.51.100.7");
+    expect(eventQuery?.get("limit")).toBe("500");
+    const span = Date.parse(eventQuery!.get("to")!) - Date.parse(eventQuery!.get("from")!);
+    expect(span).toBe(86_400_000);
+
+    await expect(page.getByText("Events (2)")).toBeVisible();
+    await expect(page.getByText("Alerts (1)")).toBeVisible();
+    await expect(page.getByText("Analyst actions (1)")).toBeVisible();
+    // Grouped by UTC day, newest day first.
+    const days = page.locator(".timeline-day h3");
+    await expect(days).toHaveText(["2026-12-13", "2026-12-12", "2026-11-18"]); // the fixture alert is from 11-18
+    await expect(page.getByLabel("Timeline 2026-12-12")).toContainText("PORT_SCAN");
+
+    await page.getByLabel(/Analyst actions/).uncheck();
+    await expect(page.getByText("sam.analyst")).toHaveCount(0);
+    await expect(page.getByLabel("Value")).toHaveValue("198.51.100.7");
+
+    // Pivot: the user on an event opens that user's timeline.
+    await page.getByRole("link", { name: "alice" }).first().click();
+    await expect(page).toHaveURL(/\/timeline\?user=alice/);
+    await expect(page.getByLabel("Value")).toHaveValue("alice"); // the form follows the pivot
+    await expect(page.getByRole("combobox", { name: "Subject", exact: true })).toHaveValue("user");
+  });
+
+  test("host timelines skip the alert query, and alert links open the drawer", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    let alertCalls = 0;
+    await mockApi(page, {
+      "GET /api/events": (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(events) }),
+      "GET /api/alerts/timeline": (route) => {
+        alertCalls++;
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify({ alerts: [{ alert, notes: [] }], history: [], truncated: false }) });
+      }
+    });
+    await page.goto("/timeline?host=edge-1&window=7d");
+    await expect(page.getByText("a host timeline shows events only")).toBeVisible();
+    await expect(page.getByText("LOGIN_FAILURE")).toBeVisible();
+    expect(alertCalls).toBe(0);
+
+    await page.goto("/timeline?ip=198.51.100.7");
+    await page.getByRole("link", { name: "Brute force from single source" }).click();
+    await expect(page.getByRole("dialog", { name: "Alert details" })).toBeVisible();
   });
 });
 

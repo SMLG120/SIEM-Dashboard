@@ -104,3 +104,8 @@ export function EvidencePanel({ evidence }: { evidence?: AlertEvidence }) {
     </div>
   );
 }
+
+/** Link to the forensic timeline of an IP, user or host (window: 1h, 24h, 7d, 30d or 90d). */
+export function timelineHref(kind: "ip" | "user" | "host", value: string, window = "24h") {
+  return `/timeline?${new URLSearchParams({ [kind]: value, window })}`;
+}
