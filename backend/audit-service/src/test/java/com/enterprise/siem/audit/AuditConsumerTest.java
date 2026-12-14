@@ -60,6 +60,19 @@ class AuditConsumerTest {
     }
 
     @Test
+    void assistantQuestionsAreAuditedAsTheirOwnEntity() {
+        consumer.onRecord(record("siem.audit", 30,
+                "{\"schemaVersion\":1,\"entityType\":\"ASSISTANT\",\"entityId\":\"req-1\",\"alertId\":null,"
+                        + "\"action\":\"ASSISTANT_QUERY\",\"actor\":\"sam.analyst\","
+                        + "\"detail\":\"records sent=5; question=Is 203.0.113.50 attacking us?\","
+                        + "\"occurredAt\":\"2026-12-14T02:00:00Z\"}"));
+        assertThat(repository.search("sam.analyst", "ASSISTANT", "req-1", null, 10)).singleElement().satisfies(e -> {
+            assertThat(e.action()).isEqualTo("ASSISTANT_QUERY");
+            assertThat(e.detail()).contains("records sent=5");
+        });
+    }
+
+    @Test
     void actionsAreNotDoublePrefixed() {
         consumer.onRecord(record("siem.incidents", 20,
                 "{\"incidentId\":\"INC-9\",\"action\":\"INCIDENT_CREATED\",\"at\":\"2026-11-18T11:00:00Z\"}"));

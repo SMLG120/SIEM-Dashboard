@@ -22,6 +22,8 @@ import {
   type EntityAlerts,
   type GeoResult,
   type UebaProfile,
+  type AssistantAnswer,
+  type AssistantStatus,
   type UebaRanking,
   type Sighting,
   type CreateIncidentInput,
@@ -153,6 +155,16 @@ export function useAlertGeo(days: number) {
     }
   });
   return { sources, geo };
+}
+
+export function useAssistantStatus() {
+  return useQuery({ queryKey: ["assistant-status"], queryFn: () => apiGet<AssistantStatus>("/api/alerts/assistant/status"), staleTime: 60_000 });
+}
+
+export function useAskAssistant() {
+  return useMutation({
+    mutationFn: (body: { question: string; alertId?: string }) => apiPost<AssistantAnswer>("/api/alerts/assistant/ask", body)
+  });
 }
 
 export function useUebaRanking(hours: number) {

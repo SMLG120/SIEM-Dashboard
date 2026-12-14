@@ -60,6 +60,8 @@ class AuthorizationMatrixTest {
             new Cell(HttpMethod.GET, "/api/events/ueba/users", ALL),
             new Cell(HttpMethod.GET, "/api/events/ueba/users/alice", ALL),
             new Cell(HttpMethod.GET, "/api/alerts/sources", ALL),
+            new Cell(HttpMethod.GET, "/api/alerts/assistant/status", ALL),
+            new Cell(HttpMethod.POST, "/api/alerts/assistant/ask", ANALYSTS),
             new Cell(HttpMethod.GET, "/api/threat-intel/geo", ALL),
             new Cell(HttpMethod.POST, "/api/rules/SIEM-1001/disable", MANAGERS),
             new Cell(HttpMethod.GET, "/api/detection/summary", ALL),

@@ -13,6 +13,7 @@ const IncidentDetailPage = lazy(() =>
   import("./pages/IncidentDetailPage").then((m) => ({ default: m.IncidentDetailPage }))
 );
 const RulesPage = lazy(() => import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })));
+const AssistantPage = lazy(() => import("./pages/AssistantPage").then((m) => ({ default: m.AssistantPage })));
 const UebaPage = lazy(() => import("./pages/UebaPage").then((m) => ({ default: m.UebaPage })));
 const GeoMapPage = lazy(() => import("./pages/GeoMapPage").then((m) => ({ default: m.GeoMapPage })));
 const AttackGraphPage = lazy(() => import("./pages/AttackGraphPage").then((m) => ({ default: m.AttackGraphPage })));
@@ -98,6 +99,7 @@ export default function App() {
           <Route path="rules" element={<Lazy><RulesPage auth={auth} /></Lazy>} />
           <Route path="rules/playground" element={<Lazy><RulePlaygroundPage auth={auth} /></Lazy>} />
           <Route path="ueba" element={<Lazy><UebaPage /></Lazy>} />
+          <Route path="assistant" element={<Lazy><AssistantPage auth={auth} /></Lazy>} />
           <Route path="map" element={<Lazy><GeoMapPage /></Lazy>} />
           <Route path="graph" element={<Lazy><AttackGraphPage /></Lazy>} />
           <Route path="timeline" element={<Lazy><TimelinePage /></Lazy>} />

@@ -1,4 +1,4 @@
-import { Activity, Crosshair, Database, Globe2, Grid3x3, History, Map as MapIcon, Network, UserSearch, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
+import { Activity, Crosshair, Database, Globe2, Grid3x3, Bot, History, Map as MapIcon, Network, UserSearch, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { logout, type AuthState } from "./auth";
 
@@ -9,6 +9,7 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
   "/incidents": { title: "Incident Investigation", subtitle: "Correlated alerts, timeline and notes" },
   "/rules": { title: "Detection Rules", subtitle: "Catalogue, MITRE ATT&CK coverage and rule testing" },
   "/rules/playground": { title: "Rule Playground", subtitle: "Edit a rule and replay it over stored events" },
+  "/assistant": { title: "AI Assistant", subtitle: "Questions answered from your alerts and events, with citations" },
   "/ueba": { title: "User Behaviour", subtitle: "Users acting unlike their own history, and why" },
   "/map": { title: "Geo Map", subtitle: "Where alert source IPs are located" },
   "/graph": { title: "Attack Graph", subtitle: "How IPs, users and hosts are linked by events" },
@@ -52,6 +53,9 @@ export function AppLayout({ auth }: { auth: AuthState }) {
           </NavLink>
           <NavLink to="/ueba">
             <UserSearch size={18} /> User Behaviour
+          </NavLink>
+          <NavLink to="/assistant">
+            <Bot size={18} /> AI Assistant
           </NavLink>
           <NavLink to="/graph">
             <Network size={18} /> Attack Graph

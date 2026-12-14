@@ -1386,3 +1386,16 @@ code {
 .ueba-score.medium { background: rgba(224, 176, 74, 0.18); color: #e8c56d; }
 .ueba-score.low { color: var(--muted); }
 .chart-box { width: 100%; min-height: 150px; }
+
+/* V3 Phase 5: AI assistant */
+.assistant-form { display: grid; gap: 10px; }
+.assistant-form textarea { width: 100%; resize: vertical; font: inherit; padding: 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; }
+.assistant-answer { line-height: 1.55; }
+.assistant-answer ul { padding-left: 20px; }
+.citation { display: inline-block; margin: 0 2px; padding: 0 6px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 0.85em; background: #13203a; color: var(--accent); text-decoration: none; }
+.citation.unverified { background: rgba(255, 70, 90, 0.2); color: #ff8a96; text-decoration: line-through; }
+.assistant-trace { margin-top: 12px; }
+.assistant-trace li { margin: 4px 0; }
+.error-text { color: #ff8a96; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.secondary-action.small { font-size: 12px; padding: 4px 8px; }

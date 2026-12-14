@@ -277,6 +277,9 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k"
       SERVER_PORT: 8084
+      # AI assistant (V3 Phase 5): off when empty. Questions send selected SIEM data to api.anthropic.com.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SIEM_ASSISTANT_MODEL: ${SIEM_ASSISTANT_MODEL:-claude-sonnet-5-5}
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-siem}
       # Least-privilege service role when configured; falls back to the bootstrap role (v1 setups).

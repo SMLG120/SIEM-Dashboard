@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { History, X } from "lucide-react";
+import { Bot, History, X } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { AuthState } from "../auth";
 import { eventSeverities, type AlertStatus, type EventSeverity } from "../api";
@@ -234,6 +234,11 @@ function AlertDrawer({ alertId, auth, onClose }: { alertId: string; auth: AuthSt
             </span>
           </div>
           <p>{alert.description}</p>
+          <div className="chip-row">
+            <Link className="inline-link" to={`/assistant?alert=${encodeURIComponent(alert.id)}`}>
+              <Bot size={14} /> Ask the assistant
+            </Link>
+          </div>
           {alert.sourceIp || alert.userName ? (
             <div className="chip-row">
               {alert.sourceIp ? (

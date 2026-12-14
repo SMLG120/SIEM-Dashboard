@@ -60,3 +60,9 @@ management:
 siem:
   outbox:
     table: siem_alert_outbox
+  # AI assistant (V3 Phase 5): off unless ANTHROPIC_API_KEY is set. Answers send selected alert and event
+  # data to Anthropic's API; every question is audited.
+  assistant:
+    api-key: ${ANTHROPIC_API_KEY:}
+    model: ${SIEM_ASSISTANT_MODEL:claude-sonnet-5-5}
+    per-user-per-hour: ${SIEM_ASSISTANT_PER_USER_PER_HOUR:30}

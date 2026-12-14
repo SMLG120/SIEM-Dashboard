@@ -241,6 +241,21 @@ export type GeoResult = {
   results: GeoLocation[];
 };
 
+/** AI assistant: GET /api/alerts/assistant/status, POST /api/alerts/assistant/ask. */
+export type AssistantStatus = { enabled: boolean; model: string; perUserPerHour: number };
+export type AssistantCitation = { kind: "alert" | "event"; id: string; verified: boolean };
+export type AssistantAnswer = {
+  requestId: string;
+  outcome: "ANSWERED" | "REFUSED" | "INCOMPLETE";
+  answer: string;
+  citations: AssistantCitation[];
+  toolCalls: { name: string; input: Record<string, unknown>; rows: number; error: string | null }[];
+  modelCalls: number;
+  model: string;
+  usage: { inputTokens: number; outputTokens: number; cacheReadInputTokens: number; cacheCreationInputTokens: number };
+  recordsSent: number;
+};
+
 /** UEBA: GET /api/events/ueba/users and /api/events/ueba/users/{user}. */
 export type UebaCheck = "NEW_SOURCE_IP" | "NEW_HOST" | "NEW_EVENT_TYPE" | "RARE_HOURS" | "VOLUME_SPIKE" | "FAILURE_SPIKE" | "NO_BASELINE";
 export type UebaFinding = { check: UebaCheck; weight: number; summary: string; evidence: Record<string, unknown> };

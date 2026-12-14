@@ -25,6 +25,7 @@ test.describe("Command Overview", () => {
       ["Timeline", "Forensic Timeline"],
       ["Attack Graph", "Attack Graph"],
       ["User Behaviour", "User Behaviour"],
+      ["AI Assistant", "AI Assistant"],
       ["Geo Map", "Geo Map"],
       ["ATT&CK Coverage", "ATT&CK Coverage"],
       ["Threat Intel", "Threat Intel"],
@@ -342,6 +343,70 @@ test.describe("Forensic timeline", () => {
     await page.goto("/timeline?ip=198.51.100.7");
     await page.getByRole("link", { name: "Brute force from single source" }).click();
     await expect(page.getByRole("dialog", { name: "Alert details" })).toBeVisible();
+  });
+});
+
+test.describe("AI assistant", () => {
+  const status = (enabled: boolean) => (route: import("@playwright/test").Route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ enabled, model: "claude-sonnet-5-5", perUserPerHour: 30 }) });
+
+  test("is clearly off without a key", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    await mockApi(page, { "GET /api/alerts/assistant/status": status(false) });
+    await page.goto("/assistant");
+    await expect(page.getByRole("heading", { name: "AI assistant is off" })).toBeVisible();
+    await expect(page.getByText("ANTHROPIC_API_KEY")).toBeVisible();
+  });
+
+  test("shows the answer with checked citations and the lookups behind it", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    let sent: unknown;
+    await mockApi(page, {
+      "GET /api/alerts/assistant/status": status(true),
+      "POST /api/alerts/assistant/ask": (route) => {
+        sent = route.request().postDataJSON();
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            requestId: "req-1", outcome: "ANSWERED", modelCalls: 2, model: "claude-sonnet-5-5", recordsSent: 9,
+            answer: "Yes, **likely brute force**.\n- Five failures [alert:A-42]\n- First at 01:00 [event:E-1] and [event:E-404]",
+            citations: [
+              { kind: "alert", id: "A-42", verified: true },
+              { kind: "event", id: "E-1", verified: true },
+              { kind: "event", id: "E-404", verified: false }
+            ],
+            toolCalls: [{ name: "search_alerts", input: { ip: "203.0.113.99" }, rows: 2, error: null }],
+            usage: { inputTokens: 2000, outputTokens: 200, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 }
+          })
+        });
+      }
+    });
+    await page.goto("/assistant?alert=A-42");
+    const box = page.getByLabel("Question");
+    await expect(box).toHaveValue(/alert A-42/);
+    await box.fill("<img src=x onerror=alert(1)> Is 203.0.113.99 attacking us?");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+
+    const answer = page.getByLabel("Answer");
+    await expect(answer.locator("strong")).toHaveText("likely brute force");
+    await expect(answer.getByRole("listitem")).toHaveCount(2); // the bullets; the lookups are folded away
+    await answer.getByText("What the assistant looked up").click();
+    await expect(answer.getByRole("listitem")).toHaveCount(3);
+    await expect(answer).toContainText("search_alerts");
+    await expect(page.locator("img")).toHaveCount(0); // the question is text, never markup
+    await expect(answer.getByRole("link", { name: "alert A-42" })).toHaveAttribute("href", "/alerts?alert=A-42");
+    await expect(answer.getByText("event E-404 (unverified)")).toBeVisible();
+    await expect(answer.getByRole("alert")).toContainText("1 citation did not come from the assistant's lookups");
+    await expect(answer).toContainText("9 records sent");
+    expect(sent).toEqual({ question: "<img src=x onerror=alert(1)> Is 203.0.113.99 attacking us?", alertId: "A-42" });
+  });
+
+  test("viewers can read the page but not ask", async ({ page }) => {
+    await signInAs(page, ["VIEWER"]);
+    await mockApi(page, { "GET /api/alerts/assistant/status": status(true) });
+    await page.goto("/assistant");
+    await expect(page.getByLabel("Question")).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeDisabled();
   });
 });
 
