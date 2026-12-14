@@ -109,6 +109,82 @@ class AlertRepositoryTest {
     }
 
     @Test
+    void techniqueCountsUnnestTheMappingWithinTheWindow() {
+        // Far-future timestamps keep other tests' rows out of the window.
+        Instant base = Instant.parse("2099-06-01T00:00:00Z");
+        var bruteForce = new com.enterprise.siem.common.model.MitreTechnique("Credential Access", "T1110.001", "Password Guessing");
+        var scan = new com.enterprise.siem.common.model.MitreTechnique("Discovery", "T1046", "Network Service Discovery");
+        insertWithMitre("MITRE-1", base.plusSeconds(10), List.of(bruteForce));
+        insertWithMitre("MITRE-2", base.plusSeconds(20), List.of(bruteForce, scan));
+        insertWithMitre("MITRE-3", base.minusSeconds(3600), List.of(scan)); // before the window
+        insertWithMitre("MITRE-4", base.plusSeconds(30), List.of());        // no mapping
+
+        var counts = repository.techniqueCounts(base);
+        assertEquals(2, counts.size());
+        assertEquals("T1110.001", counts.getFirst().techniqueId());
+        assertEquals(2, counts.getFirst().alerts());
+        assertEquals(base.plusSeconds(20), counts.getFirst().lastSeen());
+        assertEquals(1, counts.get(1).alerts());
+    }
+
+    @Test
+    void timelineReturnsAnIpsOrUsersAlertsInTheWindowWithHistory() {
+        Instant base = Instant.parse("2099-07-01T00:00:00Z");
+        insertWithMitre("TL-1", base.plusSeconds(10), List.of());                 // ip 1.2.3.4, user bob
+        insertWithMitre("TL-2", base.plusSeconds(20), List.of());
+        insertWithMitre("TL-OUT", base.minusSeconds(10), List.of());              // before the window
+        repository.appendHistory(new AlertHistoryEntry("TL-2", "ACKNOWLEDGED", AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED,
+                "analyst", "looking", base.plusSeconds(30)));
+
+        var byIp = repository.timeline("1.2.3.4", null, base, base.plusSeconds(3600), 10);
+        assertEquals(List.of("TL-2", "TL-1"), byIp.alerts().stream().map(a -> a.alert().id()).toList());
+        assertEquals(1, byIp.history().size());
+        assertTrue(!byIp.truncated());
+
+        var limited = repository.timeline(null, "bob", base, base.plusSeconds(3600), 1);
+        assertEquals(1, limited.alerts().size());
+        assertTrue(limited.truncated(), "one more alert exists than the limit");
+        assertEquals(0, repository.timeline("9.9.9.9", null, base, base.plusSeconds(3600), 10).alerts().size());
+    }
+
+    @Test
+    void entityAlertsCountPerIpAndUserWithTheHighestSeverity() {
+        Instant base = Instant.parse("2099-10-01T00:00:00Z");
+        insertWithMitre("EN-1", base.plusSeconds(10), List.of());   // ip 1.2.3.4, user bob
+        insertWithMitre("EN-2", base.plusSeconds(20), List.of());
+        insertWithMitre("EN-OLD", base.minusSeconds(10), List.of());
+
+        var rows = repository.entityAlerts(List.of("1.2.3.4", "9.9.9.9"), List.of("bob"), base, base.plusSeconds(3600));
+
+        assertEquals(2, rows.size(), "nothing for an IP without alerts");
+        var ip = rows.stream().filter(r -> r.kind().equals("ip")).findFirst().orElseThrow();
+        assertEquals("1.2.3.4", ip.value());
+        assertEquals(2, ip.alerts());
+        assertEquals(base.plusSeconds(20), ip.lastAlert());
+        assertEquals(com.enterprise.siem.common.model.EventSeverity.HIGH, ip.maxSeverity());
+        assertEquals(2, rows.stream().filter(r -> r.kind().equals("user")).findFirst().orElseThrow().alerts());
+    }
+
+    @Test
+    void topSourcesRankIpsByAlertCountSinceTheCutoff() {
+        Instant base = Instant.parse("2099-11-01T00:00:00Z");
+        insertWithMitre("TS-1", base.plusSeconds(1), List.of());
+        insertWithMitre("TS-2", base.plusSeconds(2), List.of());
+        insertWithMitre("TS-OLD", base.minusSeconds(5), List.of());
+
+        var top = repository.topSources(base, 5);
+        assertEquals(1, top.size(), "only alerts since the cutoff, one row per IP");
+        assertEquals("1.2.3.4", top.getFirst().value());
+        assertEquals(2, top.getFirst().alerts());
+        assertEquals(1, repository.topSources(base, 1).size());
+    }
+
+    private void insertWithMitre(String id, Instant at, List<com.enterprise.siem.common.model.MitreTechnique> mitre) {
+        assertTrue(repository.insert(new SiemAlert(id, at, "SIEM-1008", "Brute", "d", EventSeverity.HIGH, "LOGIN_FAILURE",
+                "e-" + id, "1.2.3.4", "bob", AlertStatus.OPEN, 1, mitre, null, SiemAlert.CURRENT_SCHEMA_VERSION)));
+    }
+
+    @Test
     void historyIsAppendOnlyInTheDatabase() {
         service.record(alert("ALT-AO"));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class,

@@ -270,6 +270,114 @@ public class AlertRepository {
         return new Summary(total, byStatus, openBySeverity, topRules);
     }
 
+    /**
+     * Alerts per MITRE technique since {@code since} (ATT&CK coverage view, V3 Phase 5). The mapping is
+     * stored as JSON text on each alert; this unnests it. Uses the created_at index for the time range.
+     */
+    public List<TechniqueCount> techniqueCounts(Instant since) {
+        return jdbc.sql("""
+                        SELECT m->>'techniqueId' AS technique_id, m->>'tactic' AS tactic,
+                               COUNT(*) AS alerts, MAX(a.created_at) AS last_seen
+                        FROM siem_alert a, jsonb_array_elements(a.mitre::jsonb) m
+                        WHERE a.mitre IS NOT NULL AND a.created_at >= :since
+                        GROUP BY 1, 2
+                        ORDER BY alerts DESC""")
+                .param("since", java.sql.Timestamp.from(since))
+                .query((rs, n) -> new TechniqueCount(rs.getString("technique_id"), rs.getString("tactic"),
+                        rs.getLong("alerts"), rs.getTimestamp("last_seen").toInstant()))
+                .list();
+    }
+
+    /**
+     * Forensic timeline (Phase 5): alerts about an IP or a user in [from, to), newest first, with their
+     * workflow history. Fetches limit + 1 rows to report truncation without a count.
+     */
+    public Timeline timeline(String ip, String user, Instant from, Instant to, int limit) {
+        List<String> subject = new ArrayList<>();
+        Map<String, Object> params = new LinkedHashMap<>();
+        if (ip != null) {
+            subject.add("source_ip = :ip");
+            params.put("ip", ip);
+        }
+        if (user != null) {
+            subject.add("user_name = :user");
+            params.put("user", user);
+        }
+        if (subject.isEmpty()) {
+            throw new IllegalArgumentException("ip or user is required");
+        }
+        params.put("from", Timestamp.from(from));
+        params.put("to", Timestamp.from(to));
+        params.put("limit", limit + 1);
+        List<AlertDetail> rows = jdbc.sql("SELECT " + COLUMNS + " FROM siem_alert WHERE (" + String.join(" OR ", subject)
+                        + ") AND created_at >= :from AND created_at < :to ORDER BY created_at DESC, id DESC LIMIT :limit")
+                .params(params).query(this::detail).list();
+        boolean truncated = rows.size() > limit;
+        List<AlertDetail> alerts = truncated ? rows.subList(0, limit) : rows;
+        List<AlertHistoryEntry> history = alerts.isEmpty() ? List.of() : jdbc.sql("""
+                        SELECT alert_id, action, from_status, to_status, actor, detail, occurred_at
+                        FROM siem_alert_history WHERE alert_id IN (:ids) ORDER BY occurred_at, id""")
+                .param("ids", alerts.stream().map(a -> a.alert().id()).toList())
+                .query((rs, n) -> new AlertHistoryEntry(rs.getString("alert_id"), rs.getString("action"),
+                        rs.getString("from_status") == null ? null : AlertStatus.valueOf(rs.getString("from_status")),
+                        rs.getString("to_status") == null ? null : AlertStatus.valueOf(rs.getString("to_status")),
+                        rs.getString("actor"), rs.getString("detail"), rs.getTimestamp("occurred_at").toInstant()))
+                .list();
+        return new Timeline(alerts, history, truncated);
+    }
+
+    /**
+     * Attack graph overlay (Phase 5): alert count, highest severity and last alert per IP and per user in
+     * [from, to). One grouped query per kind, on the (column, created_at) indexes.
+     */
+    public List<EntityAlerts> entityAlerts(Collection<String> ips, Collection<String> users, Instant from, Instant to) {
+        List<EntityAlerts> out = new ArrayList<>();
+        if (!ips.isEmpty()) {
+            out.addAll(entityAlerts("ip", "source_ip", ips, from, to));
+        }
+        if (!users.isEmpty()) {
+            out.addAll(entityAlerts("user", "user_name", users, from, to));
+        }
+        return out;
+    }
+
+    private List<EntityAlerts> entityAlerts(String kind, String column, Collection<String> values, Instant from, Instant to) {
+        // column is one of two constants above, never request input.
+        return jdbc.sql("SELECT " + column + " AS value, COUNT(*) AS alerts, MAX(" + SEVERITY_RANK + ") AS max_rank,"
+                        + " MAX(created_at) AS last_alert FROM siem_alert WHERE " + column + " IN (:values)"
+                        + " AND created_at >= :from AND created_at < :to GROUP BY " + column)
+                .param("values", values)
+                .param("from", Timestamp.from(from))
+                .param("to", Timestamp.from(to))
+                .query((rs, n) -> new EntityAlerts(kind, rs.getString("value"), rs.getLong("alerts"),
+                        SEVERITY_BY_RANK.get(rs.getInt("max_rank")), rs.getTimestamp("last_alert").toInstant()))
+                .list();
+    }
+
+    /** Geo map (Phase 5): the source IPs with the most alerts since {@code since}. */
+    public List<EntityAlerts> topSources(Instant since, int limit) {
+        return jdbc.sql("SELECT source_ip AS value, COUNT(*) AS alerts, MAX(" + SEVERITY_RANK + ") AS max_rank,"
+                        + " MAX(created_at) AS last_alert FROM siem_alert WHERE source_ip IS NOT NULL AND source_ip <> ''"
+                        + " AND created_at >= :since GROUP BY source_ip ORDER BY alerts DESC, last_alert DESC LIMIT :limit")
+                .param("since", Timestamp.from(since))
+                .param("limit", limit)
+                .query((rs, n) -> new EntityAlerts("ip", rs.getString("value"), rs.getLong("alerts"),
+                        SEVERITY_BY_RANK.get(rs.getInt("max_rank")), rs.getTimestamp("last_alert").toInstant()))
+                .list();
+    }
+
+    private static final Map<Integer, EventSeverity> SEVERITY_BY_RANK = Map.of(
+            5, EventSeverity.CRITICAL, 4, EventSeverity.HIGH, 3, EventSeverity.MEDIUM, 2, EventSeverity.LOW, 1, EventSeverity.INFO);
+
+    public record EntityAlerts(String kind, String value, long alerts, EventSeverity maxSeverity, Instant lastAlert) {
+    }
+
+    public record Timeline(List<AlertDetail> alerts, List<AlertHistoryEntry> history, boolean truncated) {
+    }
+
+    public record TechniqueCount(String techniqueId, String tactic, long alerts, Instant lastSeen) {
+    }
+
     public long count() {
         Long value = jdbc.sql("SELECT COUNT(*) FROM siem_alert").query(Long.class).single();
         return value == null ? 0L : value;

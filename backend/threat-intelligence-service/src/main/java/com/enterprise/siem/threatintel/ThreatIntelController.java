@@ -27,8 +27,28 @@ import java.util.UUID;
 public class ThreatIntelController {
     private final IndicatorRepository repository;
 
-    public ThreatIntelController(IndicatorRepository repository) {
+    private final GeoLocator geo;
+
+    public ThreatIntelController(IndicatorRepository repository, GeoLocator geo) {
         this.repository = repository;
+        this.geo = geo;
+    }
+
+    /**
+     * Geo map (Phase 5): locations of up to 200 IPs. Internal addresses are never looked up; without the
+     * GeoLite2 database public ones are {@code UNAVAILABLE} and {@code database.available} is false.
+     */
+    @org.springframework.web.bind.annotation.GetMapping("/geo")
+    public GeoResult geo(@org.springframework.web.bind.annotation.RequestParam List<String> ip) {
+        List<String> ips = ip.stream().filter(v -> v != null && !v.isBlank()).map(String::trim).distinct().toList();
+        if (ips.isEmpty() || ips.size() > 200) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Give 1 to 200 IPs");
+        }
+        return new GeoResult(geo.info(), ips.stream().map(geo::locate).toList());
+    }
+
+    public record GeoResult(GeoLocator.DatabaseInfo database, List<GeoLocator.Location> results) {
     }
 
     public record CreateIndicatorRequest(

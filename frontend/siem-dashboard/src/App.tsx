@@ -13,6 +13,13 @@ const IncidentDetailPage = lazy(() =>
   import("./pages/IncidentDetailPage").then((m) => ({ default: m.IncidentDetailPage }))
 );
 const RulesPage = lazy(() => import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })));
+const AssistantPage = lazy(() => import("./pages/AssistantPage").then((m) => ({ default: m.AssistantPage })));
+const UebaPage = lazy(() => import("./pages/UebaPage").then((m) => ({ default: m.UebaPage })));
+const GeoMapPage = lazy(() => import("./pages/GeoMapPage").then((m) => ({ default: m.GeoMapPage })));
+const AttackGraphPage = lazy(() => import("./pages/AttackGraphPage").then((m) => ({ default: m.AttackGraphPage })));
+const RulePlaygroundPage = lazy(() => import("./pages/RulePlaygroundPage").then((m) => ({ default: m.RulePlaygroundPage })));
+const TimelinePage = lazy(() => import("./pages/TimelinePage").then((m) => ({ default: m.TimelinePage })));
+const MitrePage = lazy(() => import("./pages/MitrePage").then((m) => ({ default: m.MitrePage })));
 const ThreatIntelPage = lazy(() => import("./pages/ThreatIntelPage").then((m) => ({ default: m.ThreatIntelPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
 const PlatformPage = lazy(() => import("./pages/PlatformPage").then((m) => ({ default: m.PlatformPage })));
@@ -90,6 +97,13 @@ export default function App() {
           <Route path="incidents" element={<Lazy><IncidentsPage auth={auth} /></Lazy>} />
           <Route path="incidents/:incidentId" element={<Lazy><IncidentDetailPage auth={auth} /></Lazy>} />
           <Route path="rules" element={<Lazy><RulesPage auth={auth} /></Lazy>} />
+          <Route path="rules/playground" element={<Lazy><RulePlaygroundPage auth={auth} /></Lazy>} />
+          <Route path="ueba" element={<Lazy><UebaPage /></Lazy>} />
+          <Route path="assistant" element={<Lazy><AssistantPage auth={auth} /></Lazy>} />
+          <Route path="map" element={<Lazy><GeoMapPage /></Lazy>} />
+          <Route path="graph" element={<Lazy><AttackGraphPage /></Lazy>} />
+          <Route path="timeline" element={<Lazy><TimelinePage /></Lazy>} />
+          <Route path="mitre" element={<Lazy><MitrePage /></Lazy>} />
           <Route path="threat-intel" element={<Lazy><ThreatIntelPage auth={auth} /></Lazy>} />
           <Route path="intelligence" element={<Navigate to="/rules" replace />} />
           <Route path="search" element={<Lazy><SearchPage /></Lazy>} />

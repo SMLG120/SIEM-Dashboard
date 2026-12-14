@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import type { AuthState } from "../auth";
 import type { IncidentStatus, SiemAlert } from "../api";
 import { incidentStatuses } from "../api";
+import { graphHref, timelineHref } from "../components";
 import {
   useAddIncidentNote,
   useAlerts,
@@ -63,6 +64,9 @@ export function IncidentDetailPage({ auth }: { auth: AuthState }) {
       ),
     [alertsQuery.data, linkedAlertIds]
   );
+
+  // Seeds for the attack graph: the incident's distinct source IPs (the graph accepts up to 20).
+  const incidentIps = [...new Set((incident?.relatedAlerts ?? []).map((a) => a.sourceIp).filter((ip): ip is string => Boolean(ip)))].slice(0, 20);
 
   if (incidentQuery.isLoading || !incident) {
     return <div className="empty-state">Loading incident {incidentId}...</div>;
@@ -171,6 +175,11 @@ export function IncidentDetailPage({ auth }: { auth: AuthState }) {
         <section className="panel">
           <div className="panel-heading">
             <h2>Related Alerts</h2>
+            {incidentIps.length ? (
+              <Link className="inline-link" to={graphHref(incidentIps.map((value) => ({ kind: "ip" as const, value })), "7d")}>
+                Attack graph of {incidentIps.length === 1 ? incidentIps[0] : `${incidentIps.length} IPs`}
+              </Link>
+            ) : null}
           </div>
           {incident.relatedAlerts.length === 0 ? (
             <div className="empty-state">No alerts linked. Alerts matching the same source IP are linked
@@ -193,7 +202,9 @@ export function IncidentDetailPage({ auth }: { auth: AuthState }) {
                     <strong className={`severity ${alert.severity.toLowerCase()}`}>{alert.severity}</strong>
                   </span>
                   <span>{alert.eventType}</span>
-                  <span>{alert.sourceIp || "-"}</span>
+                  <span>
+                    {alert.sourceIp ? <Link to={timelineHref("ip", alert.sourceIp, "7d")}>{alert.sourceIp}</Link> : "-"}
+                  </span>
                 </div>
               ))}
             </div>

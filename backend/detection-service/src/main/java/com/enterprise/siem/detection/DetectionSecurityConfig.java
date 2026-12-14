@@ -28,7 +28,7 @@ class DetectionSecurityConfig {
                                 SiemRoles.VIEWER
                         )
                         // Dry-run testing has no side effects, so analysts may use it too.
-                        .requestMatchers(HttpMethod.POST, "/api/rules/test").hasAnyRole(
+                        .requestMatchers(HttpMethod.POST, "/api/rules/test", "/api/rules/replay").hasAnyRole(
                                 SiemRoles.ADMIN,
                                 SiemRoles.SOC_MANAGER,
                                 SiemRoles.SECURITY_ANALYST

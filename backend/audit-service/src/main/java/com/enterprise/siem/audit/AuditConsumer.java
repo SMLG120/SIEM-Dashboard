@@ -56,10 +56,17 @@ public class AuditConsumer {
                             + (node.hasNonNull("resultingVersion") ? " version=" + node.get("resultingVersion").asString() : "")
                             : node.hasNonNull("resultingVersion") ? "version=" + node.get("resultingVersion").asString() : null,
                     record.topic(), record.partition(), record.offset(), messageId(record));
-            case "siem.audit" -> repository.append(
-                    instant(node.get("occurredAt")), text(node, "actor", "unknown"),
-                    prefixed("ALERT_", text(node, "action", "CHANGED")), "ALERT", text(node, "alertId", "?"),
-                    detail(node), record.topic(), record.partition(), record.offset(), messageId(record));
+            // alert-service also audits AI assistant questions here, marked by the optional entityType
+            // (absent on every earlier message, which keeps meaning ALERT).
+            case "siem.audit" -> {
+                String entity = text(node, "entityType", "ALERT");
+                boolean alert = entity.equals("ALERT");
+                repository.append(
+                        instant(node.get("occurredAt")), text(node, "actor", "unknown"),
+                        alert ? prefixed("ALERT_", text(node, "action", "CHANGED")) : text(node, "action", "CHANGED"),
+                        alert ? "ALERT" : entity, alert ? text(node, "alertId", "?") : text(node, "entityId", "?"),
+                        detail(node), record.topic(), record.partition(), record.offset(), messageId(record));
+            }
             case "siem.incidents" -> repository.append(
                     instant(node.get("at")), text(node, "actor", "system"),
                     prefixed("INCIDENT_", text(node, "action", "CHANGED")), "INCIDENT", text(node, "incidentId", "?"),

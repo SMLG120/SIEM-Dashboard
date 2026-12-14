@@ -9,6 +9,7 @@ import {
   type AlertPage,
   type AlertStatus,
   type AlertSummary,
+  type AlertTimeline,
   type AuditEntry,
   type AuditVerification,
   type Indicator,
@@ -16,6 +17,14 @@ import {
   type IncidentNote,
   type RuleChange,
   type RuleTestResult,
+  type ReplayResult,
+  type EventGraph,
+  type EntityAlerts,
+  type GeoResult,
+  type UebaProfile,
+  type AssistantAnswer,
+  type AssistantStatus,
+  type UebaRanking,
   type Sighting,
   type CreateIncidentInput,
   type DetectionRule,
@@ -24,6 +33,8 @@ import {
   type Incident,
   type IngestEventInput,
   type LinkAlertInput,
+  type MitreAlertCount,
+  type MitreCoverage,
   type SearchHit,
   type SearchSummary,
   type SecurityEvent,
@@ -68,6 +79,123 @@ export function useDetectionSummary() {
     queryKey: ["detection-summary"],
     queryFn: () => apiGet<DetectionSummary>("/api/detection/summary"),
     refetchInterval: 10_000
+  });
+}
+
+export type TimelineSubject = { kind: "ip" | "user" | "host"; value: string; from: string; to: string };
+
+const EVENT_PARAM = { ip: "ip", user: "userName", host: "sourceHost" } as const;
+
+/** Events and alerts about one subject. Alerts carry no host, so a host timeline has events only. */
+export function useTimeline(subject?: TimelineSubject) {
+  const events = useQuery({
+    queryKey: ["timeline-events", subject],
+    enabled: Boolean(subject),
+    queryFn: () => {
+      const q = new URLSearchParams({ [EVENT_PARAM[subject!.kind]]: subject!.value, from: subject!.from, to: subject!.to, limit: "500" });
+      return apiGet<SecurityEvent[]>(`/api/events?${q}`);
+    }
+  });
+  const alerts = useQuery({
+    queryKey: ["timeline-alerts", subject],
+    enabled: Boolean(subject) && subject!.kind !== "host",
+    queryFn: () => {
+      const q = new URLSearchParams({ [subject!.kind]: subject!.value, from: subject!.from, to: subject!.to, limit: "500" });
+      return apiGet<AlertTimeline>(`/api/alerts/timeline?${q}`);
+    }
+  });
+  return { events, alerts };
+}
+
+export type GraphQuery = { seeds: { kind: "ip" | "user" | "host"; value: string }[]; from: string; to: string; hops: number };
+
+/** The graph, then one overlay call for the alert counts of its busiest IP and user nodes. */
+export function useAttackGraph(query?: GraphQuery) {
+  const graph = useQuery({
+    queryKey: ["attack-graph", query],
+    enabled: Boolean(query?.seeds.length),
+    queryFn: () => {
+      const q = new URLSearchParams({ from: query!.from, to: query!.to, hops: String(query!.hops), maxEdges: "200" });
+      query!.seeds.forEach((s) => q.append(s.kind, s.value));
+      return apiGet<EventGraph>(`/api/events/graph?${q}`);
+    }
+  });
+  const overlayNodes = (graph.data?.nodes ?? [])
+    .filter((n) => n.kind !== "host")
+    .sort((a, b) => Number(b.seed) - Number(a.seed) || b.events - a.events)
+    .slice(0, 150);
+  const alerts = useQuery({
+    queryKey: ["attack-graph-alerts", query, overlayNodes.map((n) => n.id)],
+    enabled: overlayNodes.length > 0,
+    queryFn: () => {
+      const q = new URLSearchParams({ from: query!.from, to: query!.to });
+      overlayNodes.forEach((n) => q.append(n.kind, n.value));
+      return apiGet<EntityAlerts[]>(`/api/alerts/entities?${q}`);
+    }
+  });
+  return { graph, alerts };
+}
+
+/** Top alert source IPs, then their locations in one lookup. */
+export function useAlertGeo(days: number) {
+  const sources = useQuery({
+    queryKey: ["alert-sources", days],
+    queryFn: () => apiGet<EntityAlerts[]>(`/api/alerts/sources?days=${days}&limit=200`),
+    refetchInterval: 60_000
+  });
+  const ips = (sources.data ?? []).map((s) => s.value);
+  const geo = useQuery({
+    queryKey: ["geo", ips],
+    enabled: ips.length > 0,
+    staleTime: 10 * 60_000,
+    queryFn: () => {
+      const q = new URLSearchParams();
+      ips.forEach((ip) => q.append("ip", ip));
+      return apiGet<GeoResult>(`/api/threat-intel/geo?${q}`);
+    }
+  });
+  return { sources, geo };
+}
+
+export function useAssistantStatus() {
+  return useQuery({ queryKey: ["assistant-status"], queryFn: () => apiGet<AssistantStatus>("/api/alerts/assistant/status"), staleTime: 60_000 });
+}
+
+export function useAskAssistant() {
+  return useMutation({
+    mutationFn: (body: { question: string; alertId?: string }) => apiPost<AssistantAnswer>("/api/alerts/assistant/ask", body)
+  });
+}
+
+export function useUebaRanking(hours: number) {
+  return useQuery({
+    queryKey: ["ueba", hours],
+    queryFn: () => apiGet<UebaRanking>(`/api/events/ueba/users?hours=${hours}&baselineDays=30`),
+    refetchInterval: 5 * 60_000
+  });
+}
+
+export function useUebaProfile(user: string | undefined, hours: number) {
+  return useQuery({
+    queryKey: ["ueba-user", user, hours],
+    enabled: Boolean(user),
+    queryFn: () => apiGet<UebaProfile>(`/api/events/ueba/users/${encodeURIComponent(user!)}?hours=${hours}&baselineDays=30`)
+  });
+}
+
+export function useMitreCoverage() {
+  return useQuery({
+    queryKey: ["mitre-coverage"],
+    queryFn: () => apiGet<MitreCoverage>("/api/detection/mitre/coverage"),
+    refetchInterval: 60_000
+  });
+}
+
+export function useMitreAlertCounts(days: number) {
+  return useQuery({
+    queryKey: ["mitre-alerts", days],
+    queryFn: () => apiGet<MitreAlertCount[]>(`/api/alerts/mitre?days=${days}`),
+    refetchInterval: 60_000
   });
 }
 
@@ -291,6 +419,13 @@ export function useRuleHistory(id: string | undefined) {
     queryKey: ["rules", id, "history"],
     queryFn: () => apiGet<RuleChange[]>(`/api/rules/${id}/history`),
     enabled: Boolean(id)
+  });
+}
+
+export function useRuleReplay() {
+  return useMutation({
+    mutationFn: (body: { ruleId?: string; rule?: DetectionRule; events: SecurityEvent[]; compareWithLive: boolean }) =>
+      apiPost<ReplayResult>("/api/rules/replay", body)
   });
 }
 

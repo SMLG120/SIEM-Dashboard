@@ -74,3 +74,33 @@ Fix: `factory.setLeaveGroupOnClose(true)` in `CorrelationTopology`. Measured on 
 - Delivery through a real SMTP provider.
 - The timers running on the Oracle host. That needs the one-time `enable-linger` step and a deploy.
 - A full restore into the live stack. The drill restores beside it, never over it.
+
+# Phase 5 verification on the same stack
+
+**Date:** 2026-12-13/14 · **Code:** `feat/v3-phase5` · Same `siem-v3-verify` project and volumes (about 1 M events), so the Phase 5 migrations (ingestion V5, alert V6) ran as an **upgrade**.
+
+| Feature | How | Result |
+|---|---|---|
+| ATT&CK coverage | `GET /api/detection/mitre/coverage`, `/api/alerts/mitre` | 20 of 259 technique cells covered, 0 catalogue problems; 42 KB in 30 ms; `days=0` → 400 |
+| Forensic timeline | IP, user and host subjects; `EXPLAIN ANALYZE` | `ip=10.70.147.101`: 5 events, 1 alert, 1 history entry. Index bitmap-OR over source and destination IP in 0.43 ms (alerts 0.57 ms); busiest IP over 90 days 54 ms through the gateway |
+| Rule playground | SIEM-1008 replayed over 5,000 real events, then a draft with `count=3` | 13 alerts, 3.2 s cold / 0.25 s warm. Against the stored alerts: 11 identical IDs; 2 with identical evidence but a different trigger event (live detection fires on the 5th *arriving* hit, replay on the 5th by timestamp). 5,000 events = 1.56 MB; 6,000 → 413 at the gateway |
+| Attack graph | A planted path 203.0.113.77 → 10.20.0.5 → 10.20.0.9:445, then a hub user | Exact edge counts in 15–20 ms; hub `user19` (2,081 events) stops at the 400-edge cap with `truncated` in 0.19 s |
+| Geo map | No database; then MaxMind's test database copied in | Without it: every public IP `UNAVAILABLE`, page says so. Test database picked up 50 s after install and its removal 62 s later, no restart; London ±10 km, private IPs `INTERNAL`. **A real GeoLite2 download was not tested** (no licence key) |
+| UEBA | 30 days of office-hours history for two users (600 simulated rows), then 12 failed logins and a success from a new IP at 01:00 UTC through the API | The changed user scores 85: new IP 25 + new event type 20 + rare hours 15 + failure spike 25 (z = 12.0). The unchanged user 0; 3 users without a baseline get a note, not a score. First ranking 6.2–7.6 s for 486 active users, cached 0.04 s |
+| AI assistant, off | No `ANTHROPIC_API_KEY` | Status `enabled: false`; ask → 503 with the reason; viewer ask → 403; other endpoints unchanged |
+| AI assistant, loop | alert-service pointed at a stub of the Messages API on the verification network (dummy key) | 200 in 1.5 s through the gateway; 3 tools on the real data (0.6–3 ms per query, worst case); both real citations verified, the invented one flagged; audit entry `ASSISTANT_QUERY` in a valid chain, with the request's correlation ID. Request carried the fallback beta, `fallbacks: "default"`, cache markers and effort `medium` |
+
+**Found and fixed during this check:**
+- **The gateway kept a recreated service's old IP for about 2 minutes** (503 "connection refused" while the service was healthy at a new address). Reactor Netty's resolver now caches for at most 5 s; reproduced with another container squatting the old IP, and the gateway recovered 0 s after the service was healthy.
+- **Replay returned 403:** the gateway denies unlisted routes and `/api/rules/replay` was missing.
+- **The attack graph doubled counts at 2 hops** (rows merged twice across hops).
+- **The geo database mount landed on the wrong service** (a text match hit the gateway's `depends_on`); caught because the container had no `/data/geoip`.
+- **UEBA flagged 487 of 491 users for a "new IP"**: the synthetic users each use about 2,000 IPs. New IPs and hosts now count only for users whose history used at most 5.
+- **UEBA took ingestion-service to 439 of 448 MiB**: one query returned 364k rows into the heap. Split in two, 254 → 261 MiB.
+- **UEBA tests failed in a non-UTC time zone**; Surefire now runs tests in UTC, like the containers.
+
+**Not covered:**
+- A real Anthropic API call: answer quality, prompt-cache hit rates and the refusal fallback in practice.
+- A real GeoLite2 download.
+- UEBA on real (not synthetic) user behaviour. Its thresholds are documented starting points, not tuned values.
+- The audit chain `siem.audit-2` is still invalid: that is the row deliberately edited in the Phase 2 check.

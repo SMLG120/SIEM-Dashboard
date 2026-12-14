@@ -25,6 +25,7 @@ echo ">>> Syncing ${SHA:0:12} to ${REMOTE}:/opt/siem"
 rsync -az --delete \
   --exclude .github \
   --filter 'P .env' \
+  --filter 'P infrastructure/geoip/data/*.mmdb' \
   "${STAGE}/" "${REMOTE}:/opt/siem/"
 
 echo ">>> Ensuring production .env exists (secrets are generated on the server)"

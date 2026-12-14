@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { Bot, History, X } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import type { AuthState } from "../auth";
-import { eventSeverities, type AlertStatus, type EventSeverity, type SiemAlert } from "../api";
-import { EvidencePanel, formatTime, hasAnyRole, MitreChips, SeverityBadge, WRITE_ROLES } from "../components";
+import { eventSeverities, type AlertStatus, type EventSeverity } from "../api";
+import { EvidencePanel, formatTime, hasAnyRole, MitreChips, SeverityBadge, timelineHref, WRITE_ROLES } from "../components";
 import {
   useAddAlertNote,
   useAlertAssign,
@@ -32,7 +33,15 @@ export function AlertsPage({ auth }: { auth: AuthState }) {
     page: 0,
     size: PAGE_SIZE
   });
-  const [selected, setSelected] = useState<SiemAlert>();
+  // ?alert=<id> opens the drawer directly, e.g. from the forensic timeline.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get("alert") ?? undefined;
+  const setSelected = (alert?: { id: string }) =>
+    setSearchParams((p) => {
+      if (alert) p.set("alert", alert.id);
+      else p.delete("alert");
+      return p;
+    }, { replace: true });
   // cursors[i] opens page i (undefined for the first), so Previous returns to exactly the page it left.
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const query = useAlertSearch(filters);
@@ -127,7 +136,7 @@ export function AlertsPage({ auth }: { auth: AuthState }) {
               <button
                 type="button"
                 role="row"
-                className={`data-row alert-grid row-button ${selected?.id === alert.id ? "selected" : ""}`}
+                className={`data-row alert-grid row-button ${selectedId === alert.id ? "selected" : ""}`}
                 key={alert.id}
                 onClick={() => setSelected(alert)}
               >
@@ -180,7 +189,7 @@ export function AlertsPage({ auth }: { auth: AuthState }) {
         </div>
       </section>
 
-      {selected ? <AlertDrawer alertId={selected.id} auth={auth} onClose={() => setSelected(undefined)} /> : null}
+      {selectedId ? <AlertDrawer alertId={selectedId} auth={auth} onClose={() => setSelected(undefined)} /> : null}
     </div>
   );
 }
@@ -225,6 +234,25 @@ function AlertDrawer({ alertId, auth, onClose }: { alertId: string; auth: AuthSt
             </span>
           </div>
           <p>{alert.description}</p>
+          <div className="chip-row">
+            <Link className="inline-link" to={`/assistant?alert=${encodeURIComponent(alert.id)}`}>
+              <Bot size={14} /> Ask the assistant
+            </Link>
+          </div>
+          {alert.sourceIp || alert.userName ? (
+            <div className="chip-row">
+              {alert.sourceIp ? (
+                <Link className="inline-link" to={timelineHref("ip", alert.sourceIp)}>
+                  <History size={14} /> Timeline for {alert.sourceIp}
+                </Link>
+              ) : null}
+              {alert.userName ? (
+                <Link className="inline-link" to={timelineHref("user", alert.userName)}>
+                  <History size={14} /> Timeline for {alert.userName}
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
 
           {write ? (
             <div className="row-actions">

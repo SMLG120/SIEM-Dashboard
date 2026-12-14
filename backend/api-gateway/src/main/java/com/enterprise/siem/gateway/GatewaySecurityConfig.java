@@ -75,7 +75,7 @@ class GatewaySecurityConfig {
                                 SiemRoles.VIEWER
                         )
                         // Rule dry-runs have no side effects.
-                        .pathMatchers(HttpMethod.POST, "/api/rules/test").hasAnyRole(
+                        .pathMatchers(HttpMethod.POST, "/api/rules/test", "/api/rules/replay").hasAnyRole(
                                 SiemRoles.ADMIN,
                                 SiemRoles.SOC_MANAGER,
                                 SiemRoles.SECURITY_ANALYST

@@ -90,6 +90,87 @@ public class AlertController {
         return summaryCache.get(repository::summary); // ADR-016: at most once per ~5 s, however many tabs
     }
 
+    /**
+     * Forensic timeline (Phase 5): alerts about an IP or user in a window of at most 90 days, with their
+     * workflow history. {@code to} defaults to now; {@code limit} 1-500 (default 200).
+     */
+    @GetMapping("/timeline")
+    public AlertRepository.Timeline timeline(
+            @RequestParam(required = false) String ip,
+            @RequestParam(required = false) String user,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(defaultValue = "200") int limit) {
+        String cleanIp = ip == null || ip.isBlank() ? null : ip.trim();
+        String cleanUser = user == null || user.isBlank() ? null : user.trim();
+        if (cleanIp == null && cleanUser == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ip or user is required");
+        }
+        if (cleanIp != null && (cleanIp.length() > 64 || !cleanIp.matches("[0-9A-Fa-f:.]+"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ip is not an IP address");
+        }
+        if (cleanUser != null && cleanUser.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "user is too long");
+        }
+        Instant end = to == null ? Instant.now() : to;
+        if (!from.isBefore(end) || java.time.Duration.between(from, end).toDays() > 90) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must be before to, at most 90 days apart");
+        }
+        if (limit < 1 || limit > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit must be between 1 and 500");
+        }
+        return repository.timeline(cleanIp, cleanUser, from, end, limit);
+    }
+
+    /**
+     * Attack graph overlay (Phase 5): alerts per IP and per user in [from, to), at most 150 entities and
+     * 30 days. {@code to} defaults to now.
+     */
+    @GetMapping("/entities")
+    public List<AlertRepository.EntityAlerts> entities(
+            @RequestParam(required = false) List<String> ip,
+            @RequestParam(required = false) List<String> user,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant to) {
+        List<String> ips = clean(ip);
+        List<String> users = clean(user);
+        if (ips.isEmpty() && users.isEmpty() || ips.size() + users.size() > 150) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Give 1 to 150 entities (ip or user)");
+        }
+        if (ips.stream().anyMatch(v -> v.length() > 64 || !v.matches("[0-9A-Fa-f:.]+"))
+                || users.stream().anyMatch(v -> v.length() > 128)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid ip or user");
+        }
+        Instant end = to == null ? Instant.now() : to;
+        if (!from.isBefore(end) || java.time.Duration.between(from, end).toDays() > 30) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must be before to, at most 30 days apart");
+        }
+        return repository.entityAlerts(ips, users, from, end);
+    }
+
+    /** Geo map (Phase 5): the {@code limit} (1-200) source IPs with the most alerts in the last {@code days} (1-90). */
+    @GetMapping("/sources")
+    public List<AlertRepository.EntityAlerts> sources(@RequestParam(defaultValue = "7") int days,
+                                                      @RequestParam(defaultValue = "200") int limit) {
+        if (days < 1 || days > 90 || limit < 1 || limit > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days must be 1-90 and limit 1-200");
+        }
+        return repository.topSources(Instant.now().minus(java.time.Duration.ofDays(days)), limit);
+    }
+
+    private static List<String> clean(List<String> values) {
+        return values == null ? List.of() : values.stream().filter(v -> v != null && !v.isBlank()).map(String::trim).distinct().toList();
+    }
+
+    /** Alerts per MITRE technique over the last {@code days} days (1-365), for the ATT&CK coverage view. */
+    @GetMapping("/mitre")
+    public List<AlertRepository.TechniqueCount> techniqueCounts(@RequestParam(defaultValue = "30") int days) {
+        if (days < 1 || days > 365) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days must be between 1 and 365");
+        }
+        return repository.techniqueCounts(java.time.Instant.now().minus(java.time.Duration.ofDays(days)));
+    }
+
     @GetMapping("/{id}")
     public SiemAlert alertById(@PathVariable String id) {
         return found(repository.findById(id));

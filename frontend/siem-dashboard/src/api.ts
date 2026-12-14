@@ -36,6 +36,34 @@ export type AlertEvidence = {
   lastSeen?: string;
 };
 
+/** ATT&CK coverage of the detection rules (GET /api/detection/mitre/coverage). */
+export type MitreRuleRef = { id: string; name: string; enabled: boolean; severity: EventSeverity; techniqueId: string };
+export type MitreTechniqueCoverage = {
+  id: string;
+  name: string;
+  url: string;
+  subtechniques: number;
+  rules: MitreRuleRef[];
+  active: boolean;
+};
+export type MitreTacticCoverage = {
+  id: string;
+  name: string;
+  techniques: number;
+  covered: number;
+  active: number;
+  items: MitreTechniqueCoverage[];
+};
+export type MitreCoverage = {
+  attackVersion: string;
+  copyright: string;
+  tactics: MitreTacticCoverage[];
+  totals: { cells: number; covered: number; active: number; rules: number; rulesWithoutMapping: string[] };
+  problems: { ruleId: string; tactic: string; techniqueId: string; problem: string }[];
+};
+/** Alerts per technique in a time window (GET /api/alerts/mitre?days=N). */
+export type MitreAlertCount = { techniqueId: string; tactic: string; alerts: number; lastSeen: string };
+
 export type AlertStatus = "OPEN" | "ACKNOWLEDGED" | "INVESTIGATING" | "RESOLVED";
 
 export type SiemAlert = {
@@ -94,6 +122,9 @@ export type AlertDetail = {
   assignedTo?: string;
   notes: AlertNote[];
 };
+
+/** Forensic timeline (GET /api/alerts/timeline). `truncated` = more alerts exist than `limit`. */
+export type AlertTimeline = { alerts: AlertDetail[]; history: AlertHistoryEntry[]; truncated: boolean };
 
 export type IncidentStatus = "OPEN" | "INVESTIGATING" | "CONTAINED" | "RESOLVED" | "CLOSED";
 
@@ -176,6 +207,100 @@ export type DetectionRule = {
   mitre: MitreTechnique[];
   falsePositives: string[];
   examples: { match: Partial<SecurityEvent>[]; noMatch: Partial<SecurityEvent>[] };
+};
+
+/** Attack graph (GET /api/events/graph) and its alert overlay (GET /api/alerts/entities). */
+export type GraphNode = { id: string; kind: "ip" | "user" | "host"; value: string; hop: number; seed: boolean; events: number };
+export type GraphEdge = {
+  source: string;
+  target: string;
+  kind: "NETWORK" | "ACTED_AS" | "ON_HOST";
+  events: number;
+  eventTypes: Record<string, number>;
+  ports: number[];
+  firstSeen: string;
+  lastSeen: string;
+};
+export type EventGraph = { nodes: GraphNode[]; edges: GraphEdge[]; truncated: boolean };
+export type EntityAlerts = { kind: "ip" | "user"; value: string; alerts: number; maxSeverity: EventSeverity; lastAlert: string };
+
+/** Geo map: GET /api/threat-intel/geo. */
+export type GeoStatus = "LOCATED" | "NOT_FOUND" | "INTERNAL" | "UNAVAILABLE" | "INVALID";
+export type GeoLocation = {
+  ip: string;
+  status: GeoStatus;
+  countryCode?: string;
+  country?: string;
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+  accuracyRadiusKm?: number;
+};
+export type GeoResult = {
+  database: { available: boolean; edition?: string; buildDate?: string; attribution?: string };
+  results: GeoLocation[];
+};
+
+/** AI assistant: GET /api/alerts/assistant/status, POST /api/alerts/assistant/ask. */
+export type AssistantStatus = { enabled: boolean; model: string; perUserPerHour: number };
+export type AssistantCitation = { kind: "alert" | "event"; id: string; verified: boolean };
+export type AssistantAnswer = {
+  requestId: string;
+  outcome: "ANSWERED" | "REFUSED" | "INCOMPLETE";
+  answer: string;
+  citations: AssistantCitation[];
+  toolCalls: { name: string; input: Record<string, unknown>; rows: number; error: string | null }[];
+  modelCalls: number;
+  model: string;
+  usage: { inputTokens: number; outputTokens: number; cacheReadInputTokens: number; cacheCreationInputTokens: number };
+  recordsSent: number;
+};
+
+/** UEBA: GET /api/events/ueba/users and /api/events/ueba/users/{user}. */
+export type UebaCheck = "NEW_SOURCE_IP" | "NEW_HOST" | "NEW_EVENT_TYPE" | "RARE_HOURS" | "VOLUME_SPIKE" | "FAILURE_SPIKE" | "NO_BASELINE";
+export type UebaFinding = { check: UebaCheck; weight: number; summary: string; evidence: Record<string, unknown> };
+export type UebaUserRisk = {
+  user: string;
+  score: number;
+  windowEvents: number;
+  baselineEvents: number;
+  baselineActiveDays: number;
+  findings: UebaFinding[];
+};
+export type UebaRanking = { windowStart: string; windowEnd: string; baselineStart: string; usersActive: number; usersTruncated: boolean; users: UebaUserRisk[] };
+export type UebaProfile = {
+  risk: UebaUserRisk;
+  windowStart: string;
+  windowEnd: string;
+  baselineStart: string;
+  baselineByHour: number[];
+  windowByHour: number[];
+  baselineDays: { day: string; events: number; failures: number }[];
+};
+
+/** Rule playground replay (POST /api/rules/replay). */
+export type ReplayFired = { alert: SiemAlert; firedAt: string; triggerEventId: string };
+export type ReplayResult = {
+  ruleId: string;
+  ruleVersion: number;
+  ruleType: RuleType;
+  eventsReplayed: number;
+  from: string;
+  to: string;
+  eventsMatchingCondition: number;
+  alertCount: number;
+  alertsTruncated: boolean;
+  alerts: ReplayFired[];
+  topGroups: { group: string; alerts: number }[];
+  comparison?: {
+    liveVersion: number;
+    liveEnabled: boolean;
+    liveAlertCount: number;
+    liveMatchedEvents: number;
+    onlyDraftAlertIds: string[];
+    onlyLiveAlerts: ReplayFired[];
+    both: number;
+  };
 };
 
 export type RuleChange = {

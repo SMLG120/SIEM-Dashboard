@@ -1,4 +1,4 @@
-import { Activity, Crosshair, Database, Globe2, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
+import { Activity, Crosshair, Database, Globe2, Grid3x3, Bot, History, Map as MapIcon, Network, UserSearch, LogOut, RadioTower, Search, Shield, ShieldAlert, Siren, UserRound } from "lucide-react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { logout, type AuthState } from "./auth";
 
@@ -8,6 +8,13 @@ const pageTitles: Record<string, { title: string; subtitle: string }> = {
   "/alerts": { title: "Alerts", subtitle: "Triage queue with detection evidence" },
   "/incidents": { title: "Incident Investigation", subtitle: "Correlated alerts, timeline and notes" },
   "/rules": { title: "Detection Rules", subtitle: "Catalogue, MITRE ATT&CK coverage and rule testing" },
+  "/rules/playground": { title: "Rule Playground", subtitle: "Edit a rule and replay it over stored events" },
+  "/assistant": { title: "AI Assistant", subtitle: "Questions answered from your alerts and events, with citations" },
+  "/ueba": { title: "User Behaviour", subtitle: "Users acting unlike their own history, and why" },
+  "/map": { title: "Geo Map", subtitle: "Where alert source IPs are located" },
+  "/graph": { title: "Attack Graph", subtitle: "How IPs, users and hosts are linked by events" },
+  "/timeline": { title: "Forensic Timeline", subtitle: "Everything about one IP, user or host, in order" },
+  "/mitre": { title: "ATT&CK Coverage", subtitle: "Which techniques the rules detect, and what fired" },
   "/threat-intel": { title: "Threat Intel", subtitle: "Curated indicators and sightings" },
   "/search": { title: "Search", subtitle: "Indexed event and alert search" },
   "/platform": { title: "Platform Health", subtitle: "Services, pipeline and audit trail" }
@@ -40,6 +47,24 @@ export function AppLayout({ auth }: { auth: AuthState }) {
           </NavLink>
           <NavLink to="/rules">
             <Crosshair size={18} /> Detection Rules
+          </NavLink>
+          <NavLink to="/timeline">
+            <History size={18} /> Timeline
+          </NavLink>
+          <NavLink to="/ueba">
+            <UserSearch size={18} /> User Behaviour
+          </NavLink>
+          <NavLink to="/assistant">
+            <Bot size={18} /> AI Assistant
+          </NavLink>
+          <NavLink to="/graph">
+            <Network size={18} /> Attack Graph
+          </NavLink>
+          <NavLink to="/map">
+            <MapIcon size={18} /> Geo Map
+          </NavLink>
+          <NavLink to="/mitre">
+            <Grid3x3 size={18} /> ATT&CK Coverage
           </NavLink>
           <NavLink to="/threat-intel">
             <Globe2 size={18} /> Threat Intel

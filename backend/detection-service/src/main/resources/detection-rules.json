@@ -580,7 +580,7 @@
   },
   {
     "id": "SIEM-1010",
-    "version": 1,
+    "version": 2,
     "name": "Suspicious PowerShell Execution",
     "description": "PowerShell run with encoded commands, download cradles or in-memory execution.",
     "severity": "HIGH",
@@ -613,7 +613,7 @@
         "technique": "Command and Scripting Interpreter: PowerShell"
       },
       {
-        "tactic": "Defense Evasion",
+        "tactic": "Stealth",
         "techniqueId": "T1027",
         "technique": "Obfuscated Files or Information"
       }
@@ -1394,7 +1394,7 @@
   },
   {
     "id": "SIEM-1016",
-    "version": 1,
+    "version": 2,
     "name": "Security Audit Log Cleared",
     "description": "A security or audit log was cleared, a common anti-forensics step.",
     "severity": "HIGH",
@@ -1408,9 +1408,9 @@
     },
     "mitre": [
       {
-        "tactic": "Defense Evasion",
-        "techniqueId": "T1070.001",
-        "technique": "Indicator Removal: Clear Windows Event Logs"
+        "tactic": "Defense Impairment",
+        "techniqueId": "T1685.005",
+        "technique": "Disable or Modify Tools: Clear Windows Event Logs"
       }
     ],
     "falsePositives": [

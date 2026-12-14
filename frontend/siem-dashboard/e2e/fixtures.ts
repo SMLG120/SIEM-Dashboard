@@ -94,6 +94,16 @@ export function defaultRoutes(): Record<string, Handler> {
       recentAlerts: [alert]
     }),
     "GET /api/rules": json([bruteForceRule, powershellRule]),
+    "GET /api/detection/mitre/coverage": json(mitreCoverage),
+    "GET /api/alerts/timeline": json({
+      alerts: [{ alert, notes: [] }],
+      history: [{ alertId: "alert-0001", action: "ACKNOWLEDGED", fromStatus: "OPEN", toStatus: "ACKNOWLEDGED", actor: "sam.analyst", detail: "on it", occurredAt: now }],
+      truncated: false
+    }),
+    "GET /api/alerts/mitre": json([
+      { techniqueId: "T1110.001", tactic: "Credential Access", alerts: 4, lastSeen: now },
+      { techniqueId: "T1070.001", tactic: "Defense Evasion", alerts: 2, lastSeen: now }
+    ]),
     "GET /api/rules/SIEM-1008/history": json([]),
     "GET /api/rules/SIEM-1010/history": json([]),
     "POST /api/rules/test": json({ ruleId: "SIEM-1008", ruleVersion: 1, ruleType: "THRESHOLD", alerts: [alert] }),
@@ -145,6 +155,50 @@ export function defaultRoutes(): Record<string, Handler> {
     })
   };
 }
+
+export const mitreCoverage = {
+  attackVersion: "20.1",
+  copyright: "MITRE ATT&CK (c) The MITRE Corporation.",
+  tactics: [
+    {
+      id: "TA0006",
+      name: "Credential Access",
+      techniques: 2,
+      covered: 1,
+      active: 1,
+      items: [
+        {
+          id: "T1110",
+          name: "Brute Force",
+          url: "https://attack.mitre.org/techniques/T1110/",
+          subtechniques: 4,
+          rules: [{ id: "SIEM-1008", name: "Brute Force Login", enabled: true, severity: "HIGH", techniqueId: "T1110.001" }],
+          active: true
+        },
+        { id: "T1003", name: "OS Credential Dumping", url: "https://attack.mitre.org/techniques/T1003/", subtechniques: 8, rules: [], active: false }
+      ]
+    },
+    {
+      id: "TA0007",
+      name: "Discovery",
+      techniques: 1,
+      covered: 1,
+      active: 0,
+      items: [
+        {
+          id: "T1046",
+          name: "Network Service Discovery",
+          url: "https://attack.mitre.org/techniques/T1046/",
+          subtechniques: 0,
+          rules: [{ id: "SIEM-1004", name: "Port Scan", enabled: false, severity: "MEDIUM", techniqueId: "T1046" }],
+          active: false
+        }
+      ]
+    }
+  ],
+  totals: { cells: 3, covered: 2, active: 1, rules: 2, rulesWithoutMapping: ["SIEM-1006"] },
+  problems: [{ ruleId: "SIEM-1099", tactic: "Defense Evasion", techniqueId: "T1027", problem: "\"Defense Evasion\" is not a tactic in ATT&CK 20.1" }]
+};
 
 export async function mockApi(page: Page, overrides: Record<string, Handler> = {}) {
   const routes = { ...defaultRoutes(), ...overrides };

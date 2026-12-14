@@ -104,3 +104,15 @@ export function EvidencePanel({ evidence }: { evidence?: AlertEvidence }) {
     </div>
   );
 }
+
+/** Link to the forensic timeline of an IP, user or host (window: 1h, 24h, 7d, 30d or 90d). */
+export function timelineHref(kind: "ip" | "user" | "host", value: string, window = "24h") {
+  return `/timeline?${new URLSearchParams({ [kind]: value, window })}`;
+}
+
+/** Link to the attack graph seeded with entities (window: 1h, 24h, 7d or 30d). */
+export function graphHref(seeds: { kind: "ip" | "user" | "host"; value: string }[], window = "24h", hops = 1) {
+  const q = new URLSearchParams({ window, hops: String(hops) });
+  seeds.forEach((s) => q.append(s.kind, s.value));
+  return `/graph?${q}`;
+}
