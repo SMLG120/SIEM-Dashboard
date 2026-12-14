@@ -79,6 +79,12 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.5.2</version>
+                    <configuration>
+                        <!-- Timestamps are stored as UTC wall-clock time (timestamp without time zone), which
+                             holds because the services run in UTC containers. Tests run in UTC too, so they
+                             behave the same on a developer machine in any zone. -->
+                        <argLine>-Duser.timezone=UTC</argLine>
+                    </configuration>
                 </plugin>
             </plugins>
         </pluginManagement>

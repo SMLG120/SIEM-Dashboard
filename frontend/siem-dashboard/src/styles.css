@@ -1374,3 +1374,15 @@ code {
 .geo-point.low, .geo-point.info { fill: rgba(224, 176, 74, 0.5); stroke: #e0b04a; }
 .geo-point.selected { stroke: var(--accent); stroke-width: 0.7; }
 .geo-point:focus-visible { outline: none; stroke: #9ecbff; stroke-width: 0.7; }
+
+/* V3 Phase 5: UEBA */
+.ueba-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ueba-row { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; }
+.ueba-row.selected { border-color: var(--accent); }
+.ueba-who { display: grid; gap: 2px; min-width: 0; }
+.ueba-score { display: inline-grid; place-items: center; min-width: 38px; height: 28px; border-radius: 6px; font-weight: 700; font-variant-numeric: tabular-nums; background: #13203a; }
+.ueba-score.critical { background: rgba(255, 70, 90, 0.25); color: #ff8a96; }
+.ueba-score.high { background: rgba(240, 160, 70, 0.22); color: #f5b26b; }
+.ueba-score.medium { background: rgba(224, 176, 74, 0.18); color: #e8c56d; }
+.ueba-score.low { color: var(--muted); }
+.chart-box { width: 100%; min-height: 150px; }

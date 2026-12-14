@@ -24,6 +24,7 @@ test.describe("Command Overview", () => {
       ["Detection Rules", "Detection Rules"],
       ["Timeline", "Forensic Timeline"],
       ["Attack Graph", "Attack Graph"],
+      ["User Behaviour", "User Behaviour"],
       ["Geo Map", "Geo Map"],
       ["ATT&CK Coverage", "ATT&CK Coverage"],
       ["Threat Intel", "Threat Intel"],
@@ -341,6 +342,88 @@ test.describe("Forensic timeline", () => {
     await page.goto("/timeline?ip=198.51.100.7");
     await page.getByRole("link", { name: "Brute force from single source" }).click();
     await expect(page.getByRole("dialog", { name: "Alert details" })).toBeVisible();
+  });
+});
+
+test.describe("User behaviour (UEBA)", () => {
+  const t = "2026-12-13T10:00:00Z";
+  const odd = {
+    user: "odd", score: 85, windowEvents: 13, baselineEvents: 300, baselineActiveDays: 30,
+    findings: [
+      { check: "NEW_SOURCE_IP", weight: 25, summary: "First source IP 203.0.113.9 (13 events in the window; none in the previous 30 days)", evidence: {} },
+      { check: "FAILURE_SPIKE", weight: 25, summary: "12 failures in the window (12 per day) against a usual 0.0 ± 0.0 per day: z = 12.0", evidence: { z: 12 } },
+      { check: "NEW_EVENT_TYPE", weight: 20, summary: "First event type LOGIN_FAILURE", evidence: {} },
+      { check: "RARE_HOURS", weight: 15, summary: "13 events at [03:00] UTC", evidence: {} }
+    ]
+  };
+  const ranking = {
+    windowStart: t, windowEnd: t, baselineStart: t, usersActive: 3, usersTruncated: false,
+    users: [
+      odd,
+      { user: "steady", score: 0, windowEvents: 10, baselineEvents: 300, baselineActiveDays: 30, findings: [] },
+      { user: "newbie", score: 0, windowEvents: 1, baselineEvents: 0, baselineActiveDays: 0,
+        findings: [{ check: "NO_BASELINE", weight: 0, summary: "Not enough history", evidence: {} }] }
+    ]
+  };
+  const hours = (spike: number) => Array.from({ length: 24 }, (_, h) => (h === spike ? 13 : 0));
+
+  test("ranks flagged users and explains each point of the score", async ({ page }) => {
+    await signInAs(page, ["SECURITY_ANALYST"]);
+    let profileUrl: URL | undefined;
+    await mockApi(page, {
+      "GET /api/events/ueba/users": (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(ranking) }),
+      "GET /api/events/ueba/users/odd": (route, url) => {
+        profileUrl = url;
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            risk: odd, windowStart: t, windowEnd: t, baselineStart: t,
+            baselineByHour: Array.from({ length: 24 }, (_, h) => (h >= 9 && h < 14 ? 60 : 0)), windowByHour: hours(3),
+            baselineDays: [{ day: "2026-12-01T00:00:00Z", events: 10, failures: 0 }]
+          })
+        });
+      }
+    });
+    await page.goto("/ueba");
+    const list = page.getByLabel("Users by risk");
+    await expect(list.getByRole("button")).toHaveCount(1); // unflagged users hidden by default
+    await expect(list).toContainText("New source IP · Failure spike");
+    await expect(page.getByLabel("UEBA summary")).toContainText("Without a baseline1");
+
+    await page.getByLabel("Show unflagged").check();
+    await expect(list.getByRole("button")).toHaveCount(3);
+
+    await list.getByRole("button", { name: /odd/ }).click();
+    await expect(page).toHaveURL(/user=odd/);
+    const detail = page.getByLabel("User details");
+    const findings = detail.getByLabel("Findings");
+    await expect(findings.getByRole("listitem")).toHaveCount(4);
+    await expect(findings).toContainText("203.0.113.9");
+    await expect(findings).toContainText("+25");
+    await expect(detail.getByLabel("Hour of day chart")).toBeVisible();
+    await expect(detail.getByRole("link", { name: "Timeline" })).toHaveAttribute("href", /\/timeline\?user=odd/);
+    expect(profileUrl?.searchParams.get("hours")).toBe("24");
+  });
+
+  test("a deep link opens the user, and the window is passed to the API", async ({ page }) => {
+    await signInAs(page, ["VIEWER"]);
+    const rankingHours: string[] = [];
+    await mockApi(page, {
+      "GET /api/events/ueba/users": (route, url) => {
+        rankingHours.push(url.searchParams.get("hours") ?? "");
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...ranking, users: [] }) });
+      },
+      "GET /api/events/ueba/users/steady": (route) =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({ risk: ranking.users[1], windowStart: t, windowEnd: t, baselineStart: t,
+            baselineByHour: hours(9), windowByHour: hours(9), baselineDays: [] })
+        })
+    });
+    await page.goto("/ueba?hours=168&user=steady");
+    await expect(page.getByText("Nothing unusual in this window.")).toBeVisible();
+    await expect(page.getByLabel("User details")).toContainText("Nothing unusual compared with this user's history.");
+    expect(rankingHours).toContain("168");
   });
 });
 

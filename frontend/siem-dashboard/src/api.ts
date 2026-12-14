@@ -241,6 +241,28 @@ export type GeoResult = {
   results: GeoLocation[];
 };
 
+/** UEBA: GET /api/events/ueba/users and /api/events/ueba/users/{user}. */
+export type UebaCheck = "NEW_SOURCE_IP" | "NEW_HOST" | "NEW_EVENT_TYPE" | "RARE_HOURS" | "VOLUME_SPIKE" | "FAILURE_SPIKE" | "NO_BASELINE";
+export type UebaFinding = { check: UebaCheck; weight: number; summary: string; evidence: Record<string, unknown> };
+export type UebaUserRisk = {
+  user: string;
+  score: number;
+  windowEvents: number;
+  baselineEvents: number;
+  baselineActiveDays: number;
+  findings: UebaFinding[];
+};
+export type UebaRanking = { windowStart: string; windowEnd: string; baselineStart: string; usersActive: number; usersTruncated: boolean; users: UebaUserRisk[] };
+export type UebaProfile = {
+  risk: UebaUserRisk;
+  windowStart: string;
+  windowEnd: string;
+  baselineStart: string;
+  baselineByHour: number[];
+  windowByHour: number[];
+  baselineDays: { day: string; events: number; failures: number }[];
+};
+
 /** Rule playground replay (POST /api/rules/replay). */
 export type ReplayFired = { alert: SiemAlert; firedAt: string; triggerEventId: string };
 export type ReplayResult = {

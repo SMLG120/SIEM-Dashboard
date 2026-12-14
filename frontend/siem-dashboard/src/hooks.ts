@@ -21,6 +21,8 @@ import {
   type EventGraph,
   type EntityAlerts,
   type GeoResult,
+  type UebaProfile,
+  type UebaRanking,
   type Sighting,
   type CreateIncidentInput,
   type DetectionRule,
@@ -151,6 +153,22 @@ export function useAlertGeo(days: number) {
     }
   });
   return { sources, geo };
+}
+
+export function useUebaRanking(hours: number) {
+  return useQuery({
+    queryKey: ["ueba", hours],
+    queryFn: () => apiGet<UebaRanking>(`/api/events/ueba/users?hours=${hours}&baselineDays=30`),
+    refetchInterval: 5 * 60_000
+  });
+}
+
+export function useUebaProfile(user: string | undefined, hours: number) {
+  return useQuery({
+    queryKey: ["ueba-user", user, hours],
+    enabled: Boolean(user),
+    queryFn: () => apiGet<UebaProfile>(`/api/events/ueba/users/${encodeURIComponent(user!)}?hours=${hours}&baselineDays=30`)
+  });
 }
 
 export function useMitreCoverage() {

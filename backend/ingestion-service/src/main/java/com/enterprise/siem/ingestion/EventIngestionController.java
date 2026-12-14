@@ -33,9 +33,12 @@ public class EventIngestionController {
     private final EventIngestService ingestService;
     private final EventRepository events;
     private final EventGraphRepository graphs;
+    private final UebaService ueba;
 
-    public EventIngestionController(EventIngestService ingestService, EventRepository events, EventGraphRepository graphs) {
+    public EventIngestionController(EventIngestService ingestService, EventRepository events, EventGraphRepository graphs,
+                                    UebaService ueba) {
         this.graphs = graphs;
+        this.ueba = ueba;
         this.ingestService = ingestService;
         this.events = events;
     }
@@ -95,6 +98,20 @@ public class EventIngestionController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must be before to, at most 30 days apart");
         }
         return graphs.expand(seeds, from, end, hops, maxEdges);
+    }
+
+    /** UEBA (Phase 5): users active in the last {@code hours} (1-168), scored against {@code baselineDays} (7-60). */
+    @GetMapping("/ueba/users")
+    public UebaService.Ranking uebaRanking(@RequestParam(defaultValue = "24") @Min(1) @Max(168) int hours,
+                                           @RequestParam(defaultValue = "30") @Min(7) @Max(60) int baselineDays) {
+        return ueba.cachedRank(java.time.Duration.ofHours(hours), java.time.Duration.ofDays(baselineDays));
+    }
+
+    @GetMapping("/ueba/users/{user}")
+    public UebaService.UserProfile uebaUser(@PathVariable @Size(max = 128) String user,
+                                            @RequestParam(defaultValue = "24") @Min(1) @Max(168) int hours,
+                                            @RequestParam(defaultValue = "30") @Min(7) @Max(60) int baselineDays) {
+        return ueba.profile(user, Instant.now(), java.time.Duration.ofHours(hours), java.time.Duration.ofDays(baselineDays));
     }
 
     private static void addSeeds(java.util.Set<String> seeds, String kind, List<String> values) {
